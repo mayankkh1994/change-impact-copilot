@@ -80,7 +80,9 @@ def validate_files(
     errors += check_parts(parts.rows, parts.name)
     errors += check_bom(bom.rows, known_parts, bom.name)
     errors += check_documents(documents.rows, known_parts, documents.name)
-    errors += check_structure(bom.rows, bom.name)
+    structure_errors, structure_notes = check_structure(bom.rows, bom.name)
+    errors += structure_errors
+    notes += structure_notes
 
     # Problems about a whole file come before those about its rows.
     errors.sort(key=lambda error: (FILE_ORDER[error.kind], error.row or 0))

@@ -123,6 +123,18 @@ def test_errors_in_a_first_import_create_no_database(run_import, make_files, con
     assert not DEFAULT_DATABASE.exists()
 
 
+def test_ac5_3_output_says_when_not_all_loops_are_listed(run_import, make_files):
+    names = [f"P{i}" for i in range(8)]
+    files = make_files(
+        parts=[part(name) for name in names],
+        bom=[link(a, b) for a in names for b in names if a != b],
+        documents=[],
+    )
+    result = run_import(files)
+    assert result.code == 1
+    assert "Note: Not all BOM loops are listed" in result.err
+
+
 def test_ac6_2_first_100_errors_and_the_total(run_import, make_files):
     result = run_import(
         make_files(

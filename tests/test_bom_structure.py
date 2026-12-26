@@ -1,12 +1,23 @@
 """Loops and depth in the BOM (R5)."""
 
 import random
+from itertools import permutations
 
-from change_impact.bom_structure import check_structure, find_loops
+from change_impact.bom_structure import (
+    MAX_LISTED_LOOPS,
+    UNLISTED_LOOPS_NOTE,
+    _select_separate_loops,
+    check_structure,
+    find_loops,
+)
 from change_impact.values import CheckedRow
 
 
 def check(*pairs):
+    return check_with_notes(*pairs)[0]
+
+
+def check_with_notes(*pairs):
     rows = [
         CheckedRow(row, {"parent_part": parent, "child_part": child})
         for row, (parent, child) in enumerate(pairs, start=2)
@@ -44,7 +55,8 @@ def test_ac5_3_connected_loops_that_share_no_part():
         ("V", "X"), ("X", "U"), ("V", "W"), ("W", "U"), ("U", "V"), ("X", "Y"), ("Y", "X")
     )
     text = "\n".join(error.message for error in errors)
-    assert len(errors) == 2
+    assert len(errors) == 3
+    assert "V > X > U > V (rows 2, 3, 6)" in text
     assert "V > W > U > V (rows 4, 5, 6)" in text
     assert "X > Y > X (rows 7, 8)" in text
 
@@ -56,6 +68,14 @@ def test_ac5_3_short_loops_inside_a_long_one():
     text = "\n".join(error.message for error in errors)
     assert "A > B > A" in text
     assert "C > D > C" in text
+    assert "S > A > B > C > D > S" in text
+
+
+def test_ac5_3_separate_loops_are_not_hidden_by_loops_that_cross_them():
+    pairs = "DA DE AE AC EB EF BE BA CB FD".split()
+    text = "\n".join(error.message for error in check(*pairs))
+    assert "A > C > B > A (rows 5, 10, 9)" in text
+    assert "D > E > F > D (rows 3, 7, 11)" in text
 
 
 def test_ac5_3_own_child_and_a_loop():
@@ -63,20 +83,76 @@ def test_ac5_3_own_child_and_a_loop():
     assert len(errors) == 2
 
 
-def test_ac5_3_random_graphs_against_a_simple_check():
+def random_links(generator, parts, count):
+    links = {}
+    for _ in range(count):
+        parent, child = generator.sample(parts, 2)
+        links.setdefault(parent, {})[child] = 1
+    return links
+
+
+def every_loop(links):
+    """Try every order of every choice of parts. Each loop starts at its lowest part."""
+    parts = sorted({*links, *(child for children in links.values() for child in children)})
+    return {
+        order
+        for size in range(2, len(parts) + 1)
+        for order in permutations(parts, size)
+        if order[0] == min(order)
+        and all(b in links.get(a, {}) for a, b in zip(order, order[1:] + order[:1], strict=True))
+    }
+
+
+def test_ac5_3_random_graphs_list_every_loop():
+    generator = random.Random(1)  # noqa: S311 - repeatable test data
+    complete = 0
+    for _ in range(300):
+        links = random_links(generator, "ABCDEF", generator.randint(1, 18))
+        loops, all_listed = find_loops(links)
+        found = {
+            tuple(loop[loop.index(min(loop)) :] + loop[: loop.index(min(loop))]) for loop in loops
+        }
+        assert len(found) == len(loops)
+        expected = every_loop(links)
+        if all_listed:
+            complete += 1
+            assert found == expected
+        else:
+            assert found < expected
+            assert len(expected) > MAX_LISTED_LOOPS
+    assert 200 < complete < 300
+
+
+def test_ac5_3_selection_shares_no_part_and_leaves_no_separate_loop():
     generator = random.Random(1)  # noqa: S311 - repeatable test data
     for _ in range(500):
-        links = {}
-        for _ in range(generator.randint(1, 16)):
-            parent, child = generator.sample("ABCDEFGH", 2)
-            links.setdefault(parent, {})[child] = 1
-        loops = find_loops(links)
+        links = random_links(generator, "ABCDEFGH", generator.randint(1, 16))
+        loops = _select_separate_loops(links)
         for loop in loops:
             for parent, child in zip(loop, loop[1:] + loop[:1], strict=True):
                 assert child in links[parent]
-        reported = [part for loop in loops for part in loop]
-        assert len(reported) == len(set(reported))
-        assert not has_loop(links, set(reported))
+        selected = [part for loop in loops for part in loop]
+        assert len(selected) == len(set(selected))
+        assert not has_loop(links, set(selected))
+
+
+def test_ac5_3_note_when_not_all_loops_are_listed():
+    # Every part uses every other part, which gives far more loops than can be listed.
+    tangle = [(a, b) for a in "ABCDEFGHIJKL" for b in "ABCDEFGHIJKL" if a != b]
+    errors, notes = check_with_notes(*tangle, ("X", "Y"), ("Y", "X"))
+    assert notes == [UNLISTED_LOOPS_NOTE]
+    assert len(errors) >= 2
+    assert any("X > Y > X" in error.message for error in errors)
+
+    # The limit itself: loops that all go through one part.
+    for count, expected_notes in (
+        (MAX_LISTED_LOOPS, []),
+        (MAX_LISTED_LOOPS + 1, [UNLISTED_LOOPS_NOTE]),
+    ):
+        pairs = [pair for i in range(count) for pair in (("TOP", f"P{i}"), (f"P{i}", "TOP"))]
+        errors, notes = check_with_notes(*pairs)
+        assert notes == expected_notes
+        assert len(errors) == (count if not notes else 1)
 
 
 def has_loop(links, skipped):
@@ -142,4 +218,4 @@ def test_very_long_chains_do_not_exhaust_the_stack():
 def test_repeated_and_empty_links_are_ignored():
     assert check(("A", "B"), ("A", "B")) == []
     row = CheckedRow(2, {"parent_part": "", "child_part": ""}, frozenset({"parent_part"}))
-    assert check_structure([row], "bom.csv") == []
+    assert check_structure([row], "bom.csv") == ([], [])

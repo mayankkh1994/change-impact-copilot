@@ -11,10 +11,18 @@ from change_impact.values import CheckedRow
 Links = dict[str, dict[str, int]]
 """For each parent, its children, each with the row of the link."""
 
+MAX_LISTED_LOOPS = 20
+"""A group of connected loops with more loops than this is not listed in full."""
 MAX_LOOP_PASSES = 20
 
+UNLISTED_LOOPS_NOTE = (
+    "Not all BOM loops are listed, because too many of them share parts. "
+    "Fix the listed loops and import again to find the rest."
+)
 
-def check_structure(rows: list[CheckedRow], file_name: str) -> list[Problem]:
+
+def check_structure(rows: list[CheckedRow], file_name: str) -> tuple[list[Problem], list[str]]:
+    """Return the errors, and a note if some loops are not among them."""
     links: Links = {}
     errors = []
     for row in rows:
@@ -31,30 +39,151 @@ def check_structure(rows: list[CheckedRow], file_name: str) -> list[Problem]:
     for part in links:
         links[part].pop(part, None)
 
-    for loop in find_loops(links):
-        errors.append(_describe_loop(loop, links, file_name))
+    loops, all_listed = find_loops(links)
+    errors += [_describe_loop(loop, links, file_name) for loop in loops]
     if not errors:
         errors = _check_depth(links, file_name)
-    return errors
+    return errors, [] if all_listed else [UNLISTED_LOOPS_NOTE]
 
 
-def find_loops(links: Links) -> list[list[str]]:
-    """Return loops that share no part with each other, each as a list of parts.
+def find_loops(links: Links) -> tuple[list[list[str]], bool]:
+    """Return loops, each as a list of parts, and whether these are all the loops there are.
 
-    One pass can hide a loop that is connected to a reported one, so the search is repeated
-    without the parts already reported, until nothing is left. The number of passes is capped
-    to keep the work proportional to the number of links. Loops that overlap a reported one
-    are left for the next import, after the reported loop has been fixed.
+    A loop always stays within one group of parts that can all reach each other, so each
+    group is searched by itself. All loops of a group are listed, up to MAX_LISTED_LOOPS.
+    The number of loops can grow exponentially, so a group with more gets a selection of
+    loops that share no part with each other. Every group has at least one loop listed.
     """
     loops: list[list[str]] = []
-    reported: set[str] = set()
+    all_listed = True
+    for group in _connected_groups(links):
+        listed = _list_every_loop(group)
+        if listed is None:
+            all_listed = False
+            listed = _select_separate_loops(group)
+        loops += listed
+    return loops, all_listed
+
+
+def _connected_groups(links: Links) -> list[Links]:
+    """Return the links within each group of two or more parts that can all reach each other.
+
+    This is Tarjan's algorithm for strongly connected components, with its own stack.
+    """
+    groups = []
+    order: dict[str, int] = {}
+    earliest: dict[str, int] = {}
+    waiting: list[str] = []
+    is_waiting: set[str] = set()
+    for start in links:
+        if start in order:
+            continue
+        order[start] = earliest[start] = len(order)
+        waiting.append(start)
+        is_waiting.add(start)
+        stack = [(start, iter(links[start]))]
+        while stack:
+            part, children = stack[-1]
+            for child in children:
+                if child not in order:
+                    order[child] = earliest[child] = len(order)
+                    waiting.append(child)
+                    is_waiting.add(child)
+                    stack.append((child, iter(links.get(child, ()))))
+                    break
+                if child in is_waiting:
+                    earliest[part] = min(earliest[part], order[child])
+            else:
+                stack.pop()
+                if stack:
+                    above = stack[-1][0]
+                    earliest[above] = min(earliest[above], earliest[part])
+                if earliest[part] == order[part]:
+                    members = [waiting.pop()]
+                    while members[-1] != part:
+                        members.append(waiting.pop())
+                    is_waiting.difference_update(members)
+                    if len(members) > 1:
+                        groups.append(_links_within(links, members))
+    return groups
+
+
+def _links_within(links: Links, parts: list[str]) -> Links:
+    kept = set(parts)
+    return {
+        part: {child: row for child, row in links.get(part, {}).items() if child in kept}
+        for part in parts
+    }
+
+
+def _list_every_loop(group: Links) -> list[list[str]] | None:
+    """Return every loop in a connected group, or None if there are more than the limit.
+
+    This is Johnson's algorithm: find all loops through one part, remove that part, and go on
+    with the groups that are left. Between two loops it visits each link at most twice, so the
+    limit on loops also limits the time.
+    """
+    loops: list[list[str]] = []
+    groups = [group]
+    while groups:
+        links = groups.pop()
+        start = next(iter(links))
+        path = [start]
+        blocked = {start}
+        on_loop: set[str] = set()
+        blocks: dict[str, set[str]] = {}
+        stack = [(start, iter(links[start]))]
+        while stack:
+            part, children = stack[-1]
+            for child in children:
+                if child == start:
+                    if len(loops) == MAX_LISTED_LOOPS:
+                        return None
+                    loops.append(list(path))
+                    on_loop.update(path)
+                elif child not in blocked:
+                    path.append(child)
+                    blocked.add(child)
+                    on_loop.discard(child)
+                    stack.append((child, iter(links[child])))
+                    break
+            else:
+                if part in on_loop:
+                    _unblock(part, blocked, blocks)
+                else:
+                    # A dead end for now: skip it until one of its children is free again.
+                    for child in links[part]:
+                        blocks.setdefault(child, set()).add(part)
+                stack.pop()
+                path.pop()
+        groups += _connected_groups(_links_within(links, [part for part in links if part != start]))
+    return loops
+
+
+def _unblock(part: str, blocked: set[str], blocks: dict[str, set[str]]) -> None:
+    waiting = [part]
+    while waiting:
+        part = waiting.pop()
+        if part in blocked:
+            blocked.remove(part)
+            waiting += blocks.pop(part, ())
+
+
+def _select_separate_loops(group: Links) -> list[list[str]]:
+    """Return loops that share no part with each other. This takes a fixed number of passes.
+
+    One pass can miss a loop that is connected to a selected one, so the search is repeated
+    without the parts already selected, until nothing is left or the passes run out.
+    """
+    loops: list[list[str]] = []
+    selected: set[str] = set()
     for _ in range(MAX_LOOP_PASSES):
-        found = _search_loops(links, reported)
+        found = _search_loops(group, selected)
         if not found:
             break
         loops += found
         for loop in found:
-            reported.update(loop)
+            selected.update(loop)
     return loops
 
 
