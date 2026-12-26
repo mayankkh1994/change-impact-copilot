@@ -21,6 +21,7 @@ Confirmed on 2026-12-26; the full questions and answers are in `questions.md`.
 - Limits: 100,000 parts, 500,000 BOM rows, 100,000 document rows and 50 MB per file, imported within 60 seconds.
 - The same parent and child on two BOM rows is an error; the quantities are not added up.
 - A document without a part is an error, because impact analysis could never find it.
+- Accepted at gate 2 (2026-12-26): the 20-loop limit in AC5.3.
 
 ## Requirements
 
@@ -68,7 +69,7 @@ Whenever one of these errors is reported, the command exits with code 1 and noth
 Whenever one of these errors is reported, the command exits with code 1 and nothing is saved.
 - AC5.1: Given a part listed as its own child, when I import, then the error names the row and the part.
 - AC5.2: Given a loop through several parts, when I import, then the error shows the loop as a path, such as `A > B > C > A`, with the BOM row of each link.
-- AC5.3: Given two loops that share no part, when I import, then both are reported.
+- AC5.3: Given two loops that share no part, when I import, then both are reported. If a group of connected loops contains more than 20 loops, a selection is listed and the output says that some are missing.
 - AC5.4: Given a BOM whose longest path has 50 links, when I import, then it loads. With 51 links, the error states the limit and names the top part of a path that is too long.
 - AC5.5: Given a part used by several parents, with no loop, when I import, then it loads without an error.
 
