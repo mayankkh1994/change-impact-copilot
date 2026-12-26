@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Bash(git push --force *)",
+      "PowerShell(git push --force *)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "Bash(git merge *)",
+      "PowerShell(git push *)",
+      "PowerShell(git merge *)"
+    ]
+  }
+}

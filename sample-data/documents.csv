@@ -1,0 +1,12 @@
+document_id,title,type,revision,part_number
+DOC-001,QFN48 assembly drawing,drawing,C,AS-1100
+DOC-002,QFN48 wire bond process specification,process_spec,B,AS-1100
+DOC-003,Sensor controller datasheet,datasheet,B,FG-1001
+DOC-004,Sensor controller automotive datasheet,datasheet,A,FG-1002
+DOC-005,Sensor controller automotive qualification report,qualification,A,FG-1002
+DOC-006,Sensor controller material declaration,material_declaration,B,FG-1001
+DOC-007,Gold wire material specification,material_spec,A,WB-4201
+DOC-008,Copper wire material specification,material_spec,A,WB-4202
+DOC-009,BGA64 assembly drawing,drawing,A,AS-2100
+DOC-010,Power monitor datasheet,datasheet,A,FG-2001
+DOC-011,Standard mold compound specification,material_spec,A,MC-4001

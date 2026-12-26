@@ -1,0 +1,9 @@
+{
+  "start_part": null,
+  "removed_parts": [],
+  "added_parts": [],
+  "revised_parts": [],
+  "affected_parts": [],
+  "affected_documents": [],
+  "missing_information": ["current_part", "replacement_part", "affected_assembly", "effectivity", "existing_stock"]
+}

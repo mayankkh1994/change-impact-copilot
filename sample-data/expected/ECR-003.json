@@ -1,0 +1,9 @@
+{
+  "start_part": "PK-6001",
+  "removed_parts": [],
+  "added_parts": [],
+  "revised_parts": ["PK-6001"],
+  "affected_parts": ["FG-1001", "FG-1002", "FG-2001"],
+  "affected_documents": ["DOC-003", "DOC-004", "DOC-005", "DOC-006", "DOC-010"],
+  "missing_information": []
+}
