@@ -6,7 +6,7 @@ Do not start until the owner has approved `spec.md` and `status.md` records the 
 - [x] T2: The three files are read into rows with correct row numbers; unreadable, oversized and malformed files give errors (R1: AC1.4, AC1.6; R2; R8: AC8.2, AC8.3) - verify: `pytest tests/test_reader.py`
 - [x] T3: Every value is checked against the file format table, and each error names file, row, column, value and expectation (R1: AC1.5; R3) - verify: `pytest tests/test_values.py`
 - [x] T4: Duplicates, conflicts and unknown parts are found across rows and files (R1: AC1.3; R4) - verify: `pytest tests/test_consistency.py`
-- [ ] T5: Loops and excessive depth are found without recursion (R5) - verify: `pytest tests/test_bom_structure.py`
+- [x] T5: Loops and excessive depth are found without recursion (R5) - verify: `pytest tests/test_bom_structure.py`
 - [ ] T6: All checks run together and return one ordered result with errors, warnings and counts (R1: AC1.7; R6: AC6.1, AC6.3, AC6.4) - verify: `pytest tests/test_validation.py`
 - [ ] T7: A valid set is saved in one transaction and can be read back, as the current import or by number; a document with several parts is stored once; a failed save changes nothing (R1: AC1.2, AC1.3; R4: AC4.6; R7: AC7.1, AC7.2, AC7.3; R9: AC9.3) - verify: `pytest tests/test_storage.py`
 - [ ] T8: The `import` command loads the sample files, prints the summary or the errors, returns the right exit code for each kind of error, and recognises files that are already loaded (R1: AC1.1; exit codes in R2 to R5 and R8; R6: AC6.2; R7: AC7.4; R9: AC9.2, AC9.3, AC9.4) - verify: `pytest tests/test_import_command.py`
