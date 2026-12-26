@@ -1,11 +1,21 @@
 """Shared helpers. All data here is synthetic."""
 
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from change_impact.cli import main
+from change_impact.storage import (
+    BomLink,
+    Document,
+    ImportData,
+    Part,
+    read_current_import,
+    save_import,
+)
+from change_impact.validation import validate_files
 
 SAMPLE_DATA = Path(__file__).parent.parent / "sample-data"
 
@@ -14,8 +24,8 @@ BOM_HEADER = "parent_part,child_part,quantity,unit"
 DOCUMENTS_HEADER = "document_id,title,type,revision,part_number"
 
 
-def part(number, revision="A", description="Test part", kind="component"):
-    return f"{number},{revision},{description},{kind},,released"
+def part(number, revision="A", description="Test part", kind="component", state="released"):
+    return f"{number},{revision},{description},{kind},,{state}"
 
 
 def link(parent, child, quantity="1", unit="each"):
@@ -28,6 +38,33 @@ def document(number, part_number, title="Test document", kind="drawing", revisio
 
 def csv_text(header, rows):
     return "\n".join([header, *rows]) + "\n"
+
+
+def product(links, documents=(), states=None, more_parts=()):
+    """Build imported data from (parent, child) pairs and (document ID, *part numbers)."""
+    states = states or {}
+    numbers = sorted({number for pair in links for number in pair} | set(more_parts))
+    return ImportData(
+        number=1,
+        parts=[
+            Part(number, "A", "Test part", "component", "", states.get(number, "released"))
+            for number in numbers
+        ],
+        links=[BomLink(parent, child, Decimal(1), "each") for parent, child in sorted(links)],
+        documents=[
+            Document(number, "Test document", "drawing", "A", tuple(sorted(parts)))
+            for number, *parts in sorted(documents)
+        ],
+    )
+
+
+@pytest.fixture(scope="session")
+def sample_import(tmp_path_factory):
+    """The sample data as the engine gets it: saved and read back."""
+    database = tmp_path_factory.mktemp("sample") / "sample.db"
+    names = ("parts.csv", "bom.csv", "documents.csv")
+    save_import(database, validate_files(*(SAMPLE_DATA / name for name in names)))
+    return read_current_import(database)
 
 
 @pytest.fixture

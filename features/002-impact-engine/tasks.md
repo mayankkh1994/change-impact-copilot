@@ -2,8 +2,8 @@
 
 Do not start until `status.md` records that the spec is approved.
 
-- [ ] T1: The engine finds the changed and affected parts for one change of each kind, and its result matches the part lists of ECR-001 and ECR-003 (R1; R7: AC7.1) - verify: `pytest tests/test_impact.py`
-- [ ] T2: Each affected part has its shortest path, with the fixed order for equal ones, and a BOM with a huge number of paths works (R2; R9: AC9.3, at engine level) - verify: `pytest tests/test_impact.py`
+- [x] T1: The engine finds the changed and affected parts for one change of each kind, and its result matches the part lists of ECR-001 and ECR-003 (R1; R7: AC7.1) - verify: `pytest tests/test_impact.py`
+- [x] T2: Each affected part has its shortest path, with the fixed order for equal ones, and a BOM with a huge number of paths works (R2; R9: AC9.3, at engine level) - verify: `pytest tests/test_impact.py`
 - [ ] T3: The engine finds the affected documents, each with its affected or changed parts, matching ECR-001 and ECR-003 (R3: AC3.1, AC3.2, AC3.3) - verify: `pytest tests/test_impact.py`
 - [ ] T4: Several changes are numbered, repeats are left out and the results are combined (R4: AC4.1, AC4.2) - verify: `pytest tests/test_impact.py`
 - [ ] T5: Wrong changes, including more than 20, return all errors and no impact object (R4: AC4.3; R5: AC5.1 to AC5.6; R7: AC7.2) - verify: `pytest tests/test_impact_errors.py`
