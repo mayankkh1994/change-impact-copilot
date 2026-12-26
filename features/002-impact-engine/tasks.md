@@ -11,4 +11,4 @@ Do not start until `status.md` records that the spec is approved.
 - [x] T7: The `impact` command reads the current import, prints the full result, warnings or errors, and returns the right exit code (R1: AC1.6; R3: AC3.4; R5: exit codes, AC5.7; R7: AC7.3, AC7.4; R8) - verify: `pytest tests/test_impact_command.py`
 - [x] T8: Hostile descriptions, titles and part numbers do not change the result, are printed safely and are not logged; known IDs are never cut (security rules) - verify: `pytest tests/test_hostile_input.py`
 - [x] T9: The command meets the time limits on the full-size data and the BOM with a huge number of paths (R9) - verify: `pytest tests/test_performance.py -s`, with the measured times in the implementer's report
-- [ ] T10: The main `README.md` explains installing, importing and running an impact check (R10) - verify: follow it in a new virtual environment and compare the result with `sample-data/expected/ECR-001.json`
+- [x] T10: The main `README.md` explains installing, importing and running an impact check (R10) - verify: follow it in a new virtual environment and compare the result with `sample-data/expected/ECR-001.json`
