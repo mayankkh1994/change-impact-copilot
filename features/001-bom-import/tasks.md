@@ -4,7 +4,7 @@ Do not start until the owner has approved `spec.md` and `status.md` records the 
 
 - [x] T1: The package installs, and both commands exist with their options and usage errors; pytest and ruff run (R9: AC9.1) - verify: `pytest tests/test_cli.py` and `ruff check`
 - [x] T2: The three files are read into rows with correct row numbers; unreadable, oversized and malformed files give errors (R1: AC1.4, AC1.6; R2; R8: AC8.2, AC8.3) - verify: `pytest tests/test_reader.py`
-- [ ] T3: Every value is checked against the file format table, and each error names file, row, column, value and expectation (R1: AC1.5; R3) - verify: `pytest tests/test_values.py`
+- [x] T3: Every value is checked against the file format table, and each error names file, row, column, value and expectation (R1: AC1.5; R3) - verify: `pytest tests/test_values.py`
 - [ ] T4: Duplicates, conflicts and unknown parts are found across rows and files (R1: AC1.3; R4) - verify: `pytest tests/test_consistency.py`
 - [ ] T5: Loops and excessive depth are found without recursion (R5) - verify: `pytest tests/test_bom_structure.py`
 - [ ] T6: All checks run together and return one ordered result with errors, warnings and counts (R1: AC1.7; R6: AC6.1, AC6.3, AC6.4) - verify: `pytest tests/test_validation.py`
