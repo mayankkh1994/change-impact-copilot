@@ -1,10 +1,17 @@
 """Command line: parses options, calls the import functions and prints their results."""
 
 import argparse
+import io
 import sys
 from collections.abc import Sequence
 
+from change_impact.importer import import_files
+from change_impact.problems import Problem
+from change_impact.storage import StorageError
+from change_impact.validation import Counts
+
 DEFAULT_DATABASE = "change_impact.db"
+MAX_SHOWN_PROBLEMS = 100
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -33,6 +40,48 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            # Not every terminal can show every character. That must not stop the command.
+            stream.reconfigure(errors="backslashreplace")
     args = build_parser().parse_args(argv)
-    print(f"The {args.command} command is not available yet.", file=sys.stderr)
+    try:
+        if args.command == "import":
+            return _run_import(args)
+        raise NotImplementedError(args.command)
+    except StorageError as error:
+        _print_error(str(error))
+    except Exception as error:  # the analyst gets a message, never a stack trace
+        _print_error(f"Unexpected problem ({type(error).__name__}).")
     return 1
+
+
+def _print_error(message: str) -> None:
+    print(f"Error: {message}", file=sys.stderr)
+
+
+def _run_import(args: argparse.Namespace) -> int:
+    result = import_files(args.parts, args.bom, args.documents, args.db)
+    _print_problems("Warning", result.warnings)
+    for note in result.notes:
+        print(f"Note: {note}", file=sys.stderr)
+    if result.errors:
+        _print_problems("Error", result.errors)
+        print(f"Nothing was saved. Total errors: {len(result.errors)}", file=sys.stderr)
+        return 1
+    if result.already_loaded:
+        print(f"This data is already loaded as import {result.number}. No new import was made.")
+    else:
+        print(f"Saved import {result.number}: {_describe_counts(result.counts)}.")
+    return 0
+
+
+def _print_problems(label: str, problems: Sequence[Problem]) -> None:
+    for problem in problems[:MAX_SHOWN_PROBLEMS]:
+        print(f"{label}: {problem}", file=sys.stderr)
+    if len(problems) > MAX_SHOWN_PROBLEMS:
+        print(f"Only the first {MAX_SHOWN_PROBLEMS} are shown.", file=sys.stderr)
+
+
+def _describe_counts(counts: Counts) -> str:
+    return f"{counts.parts} parts, {counts.links} BOM links, {counts.documents} documents"

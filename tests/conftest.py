@@ -5,6 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from change_impact.cli import main
+
 SAMPLE_DATA = Path(__file__).parent.parent / "sample-data"
 
 PARTS_HEADER = "part_number,revision,description,type,grade,lifecycle_state"
@@ -59,3 +61,30 @@ def make_files(tmp_path):
         return files
 
     return make
+
+
+@pytest.fixture
+def run(tmp_path, monkeypatch, capsys):
+    """Run a command in an empty folder and return its exit code, output and error output."""
+    folder = tmp_path / "work"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+
+    def run_command(*arguments):
+        code = main([str(argument) for argument in arguments])
+        captured = capsys.readouterr()
+        assert "Traceback" not in captured.out + captured.err  # AC9.4
+        return SimpleNamespace(code=code, out=captured.out, err=captured.err)
+
+    return run_command
+
+
+@pytest.fixture
+def run_import(run):
+    def run_with_files(files, *options):
+        return run(
+            *("import", "--parts", files.parts, "--bom", files.bom),
+            *("--documents", files.documents, *options),
+        )
+
+    return run_with_files
