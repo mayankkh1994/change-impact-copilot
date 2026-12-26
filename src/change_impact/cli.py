@@ -6,8 +6,8 @@ import sys
 from collections.abc import Sequence
 
 from change_impact.importer import import_files
-from change_impact.problems import Problem
-from change_impact.storage import StorageError
+from change_impact.problems import Problem, escape_text
+from change_impact.storage import StorageError, list_imports
 from change_impact.validation import Counts
 
 DEFAULT_DATABASE = "change_impact.db"
@@ -48,7 +48,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "import":
             return _run_import(args)
-        raise NotImplementedError(args.command)
+        return _run_list(args)
     except StorageError as error:
         _print_error(str(error))
     except Exception as error:  # the analyst gets a message, never a stack trace
@@ -73,6 +73,20 @@ def _run_import(args: argparse.Namespace) -> int:
         print(f"This data is already loaded as import {result.number}. No new import was made.")
     else:
         print(f"Saved import {result.number}: {_describe_counts(result.counts)}.")
+    return 0
+
+
+def _run_list(args: argparse.Namespace) -> int:
+    imports = list_imports(args.db)
+    if not imports:
+        print("There are no imports yet.")
+    for position, item in enumerate(imports):
+        names = ", ".join(map(escape_text, (item.parts_file, item.bom_file, item.documents_file)))
+        current = " (current)" if position == 0 else ""
+        print(
+            f"Import {item.number}{current}: {item.imported_at:%Y-%m-%d %H:%M:%S} UTC, "
+            f"{_describe_counts(item.counts)}, from {names}"
+        )
     return 0
 
 
