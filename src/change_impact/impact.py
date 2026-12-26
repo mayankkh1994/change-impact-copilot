@@ -6,11 +6,11 @@ grow exponentially.
 """
 
 import logging
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Sequence, Set
+from dataclasses import dataclass, replace
 from typing import Literal
 
-from change_impact.storage import ImportData, Part
+from change_impact.storage import Document, ImportData, Part
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +59,7 @@ class AffectedPart:
 
 @dataclass(frozen=True, slots=True)
 class Impact:
-    """Everything the changes affect. Parts are sorted by part number."""
+    """Everything the changes affect. Lists are sorted by part number or document ID."""
 
     import_number: int
     changes: list[NumberedChange]
@@ -67,6 +67,8 @@ class Impact:
     added_parts: list[Part]
     revised_parts: list[Part]
     affected_parts: list[AffectedPart]
+    affected_documents: list[Document]
+    """Each with only those of its parts that are affected or changed."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,7 +124,17 @@ def find_impact(data: ImportData, changes: Sequence[Change]) -> Impact:
             AffectedPart(product.parts[part], _path(part, steps), steps[part].change_number)
             for part in affected
         ],
+        affected_documents=_select_documents(data.documents, steps.keys() | changed),
     )
+
+
+def _select_documents(documents: list[Document], parts: Set[str]) -> list[Document]:
+    selected = []
+    for document in documents:
+        linked = tuple(number for number in document.part_numbers if number in parts)
+        if linked:
+            selected.append(replace(document, part_numbers=linked))
+    return selected
 
 
 def _walk_up(product: _Product, numbered: list[tuple[int, Change]]) -> dict[str, _Step]:

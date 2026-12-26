@@ -165,6 +165,34 @@ def test_ac2_1_and_ac2_3_same_as_comparing_every_path(seed):
     ]
 
 
+@pytest.mark.parametrize(
+    ("name", "change"), [("ECR-001", WIRE_CHANGE), ("ECR-003", Change("revise", "PK-6001"))]
+)
+def test_ac3_1_expected_documents(sample_import, name, change):
+    documents = impact_of(sample_import, change).affected_documents
+    assert [item.document_id for item in documents] == expected(name)["affected_documents"]
+
+
+def test_ac3_2_document_with_several_parts():
+    data = product(
+        [("TOP", "LOW"), ("OTHER", "NEW")],
+        documents=[("D1", "TOP", "OTHER", "NEW", "LOW"), ("D2", "OTHER"), ("D3", "NEW")],
+    )
+    impact = impact_of(data, Change("replace", "LOW", "NEW"))
+    assert [(item.document_id, item.part_numbers) for item in impact.affected_documents] == [
+        ("D1", ("LOW", "NEW", "TOP")),
+        ("D3", ("NEW",)),
+    ]
+
+
+def test_ac3_3_documents_of_a_part_without_parents(sample_import):
+    documents = impact_of(sample_import, Change("revise", "FG-1001")).affected_documents
+    assert [(item.document_id, item.part_numbers) for item in documents] == [
+        ("DOC-003", ("FG-1001",)),
+        ("DOC-006", ("FG-1001",)),
+    ]
+
+
 def test_ac9_3_a_huge_number_of_paths():
     pairs = [(f"L{level:02}-A", f"L{level:02}-B") for level in range(1, 51)]
     links = [("TOP", part) for part in pairs[0]]
