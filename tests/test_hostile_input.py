@@ -69,14 +69,15 @@ def test_ac3_4_terminal_codes_are_escaped_in_every_message(run_import, make_file
         documents=[f"D,T{code},drawing,A,Z{code}"],
     )
     files.bom.write_text(files.bom.read_text().replace("unit\n", f"unit,extra{code}\n"))
-    result = run_import(files)
-    assert result.code == 1
+    with_hostile_column = run_import(files)
     files.bom.write_text(files.bom.read_text().replace(f",extra{code}", ""))
-    result = run_import(files)
-    assert result.code == 1
-    assert "\\x1b[2J\\x07" in result.err
-    assert " > " in result.err
-    assert all(character.isprintable() or character == "\n" for character in result.err)
+    without = run_import(files)
+    assert 'unknown column "extra\\x1b[2J\\x07" was ignored' in with_hostile_column.err
+    assert " > " in without.err
+    for result in (with_hostile_column, without):
+        assert result.code == 1
+        assert "\\x1b[2J\\x07" in result.err
+        assert all(character.isprintable() or character == "\n" for character in result.err)
 
 
 def test_ac3_4_long_values_are_cut_to_50_characters(run_import, make_files):
