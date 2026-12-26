@@ -2,13 +2,15 @@
 
 import os
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from conftest import BOM_HEADER, document, link, part
 
 from change_impact.formats import BOM, MAX_FILE_BYTES
-from change_impact.storage import list_imports, read_current_import
+from change_impact.storage import list_imports, read_current_import, save_import
+from change_impact.validation import validate_files
 
 DEFAULT_DATABASE = Path("change_impact.db")
 
@@ -197,3 +199,40 @@ def test_ac9_4_unexpected_problem_shows_no_stack_trace(run_import, make_files, m
     result = run_import(make_files())
     assert result.code == 1
     assert result.err == "Error: Unexpected problem (RuntimeError).\n"
+
+
+class InterruptedRows(list):
+    """Rows that act like Ctrl+C pressed after they have been written."""
+
+    def __iter__(self):
+        yield from super().__iter__()
+        raise KeyboardInterrupt
+
+
+@pytest.mark.parametrize("moment", ["checking", "saving", "after the commit"])
+def test_ctrl_c_gives_a_true_message(run, run_import, make_files, monkeypatch, moment):
+    def interrupted_check(*paths):
+        if moment == "checking":
+            raise KeyboardInterrupt
+        files = validate_files(*paths)
+        return replace(files, bom=replace(files.bom, rows=InterruptedRows(files.bom.rows)))
+
+    def interrupted_save(*arguments):
+        save_import(*arguments)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        if moment == "after the commit":
+            patch.setattr("change_impact.importer.save_import", interrupted_save)
+        else:
+            patch.setattr("change_impact.importer.validate_files", interrupted_check)
+        result = run_import(make_files())
+    assert result.code == 130
+    assert result.out == ""
+    [message] = result.err.splitlines()
+    assert message.startswith("Cancelled.")
+    assert "saved completely or not at all" in message
+
+    listed = run("imports")
+    assert listed.code == 0
+    assert ("Import 1 (current)" in listed.out) == (moment == "after the commit")

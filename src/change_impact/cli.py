@@ -12,6 +12,7 @@ from change_impact.validation import Counts
 
 DEFAULT_DATABASE = "change_impact.db"
 MAX_SHOWN_PROBLEMS = 100
+EXIT_CANCELLED = 130  # the usual code for a command stopped with Ctrl+C
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -51,6 +52,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_list(args)
     except StorageError as error:
         _print_error(str(error))
+    except KeyboardInterrupt:
+        # The interrupt may arrive just after the save, so do not claim that nothing was saved.
+        print(
+            "Cancelled. An import is saved completely or not at all; "
+            "use the imports command to see what is saved.",
+            file=sys.stderr,
+        )
+        return EXIT_CANCELLED
     except Exception as error:  # the analyst gets a message, never a stack trace
         _print_error(f"Unexpected problem ({type(error).__name__}).")
     return 1
