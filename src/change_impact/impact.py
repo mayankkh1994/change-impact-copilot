@@ -74,6 +74,8 @@ class Impact:
     affected_parts: list[AffectedPart]
     affected_documents: list[Document]
     """Each with only those of its parts that are affected or changed."""
+    warnings: list[str]
+    """Doubts about the changes. They are already safe to display."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,11 +151,12 @@ def find_impact(data: ImportData, changes: Sequence[Change]) -> ImpactResult:
 
     impact = _combine(data, product, numbered)
     logger.info(
-        "Impact on import %d: %d changes, %d affected parts, %d affected documents",
+        "Impact on import %d: %d changes, %d affected parts, %d affected documents, %d warnings",
         impact.import_number,
         len(impact.changes),
         len(impact.affected_parts),
         len(impact.affected_documents),
+        len(impact.warnings),
     )
     return ImpactResult(impact, [])
 
@@ -281,7 +284,26 @@ def _combine(data: ImportData, product: _Product, numbered: list[tuple[int, Chan
             for part in affected
         ],
         affected_documents=_select_documents(data.documents, steps.keys() | changed),
+        warnings=_find_warnings(product, changes),
     )
+
+
+def _find_warnings(product: _Product, changes: list[Change]) -> list[str]:
+    warnings = []
+    for change in changes:
+        added = change.added_part
+        if added is None:
+            continue
+        subject = f"{'added part' if change.kind == 'add' else 'replacement'} {product.show(added)}"
+        state = product.parts[added].lifecycle_state
+        if state != "released":
+            warnings.append(f"{subject} is not released: its state is {escape_text(state)}")
+        users = set(product.parents.get(added, ()))
+        already = [part for part in _changed_assemblies(product, change) if part in users]
+        if already:
+            assemblies = product.list_assemblies(already)
+            warnings.append(f"{subject} is already used directly in {assemblies}")
+    return list(dict.fromkeys(warnings))  # several changes can add the same part
 
 
 def _select_documents(documents: list[Document], parts: Set[str]) -> list[Document]:

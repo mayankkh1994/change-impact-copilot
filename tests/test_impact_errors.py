@@ -178,3 +178,42 @@ def test_r5_all_errors_in_the_order_of_the_changes(sample_import):
 def test_a_change_with_the_wrong_shape_cannot_be_made(arguments):
     with pytest.raises(ValueError, match="change"):
         Change(*arguments)
+
+
+def warnings_of(data, *changes):
+    result = find_impact(data, changes)
+    assert result.errors == []
+    assert result.impact.affected_parts  # a warning does not hide the result
+    return result.impact.warnings
+
+
+def test_ac6_1_added_part_that_is_not_released(sample_import):
+    replaced = Change("replace", "MC-4001", "MC-4002")
+    [warning] = warnings_of(sample_import, replaced)
+    assert warning == 'replacement "MC-4002" is not released: its state is in_review'
+    in_one = Change("replace", "MC-4001", "MC-4002", assembly="AS-1100")
+    assert warnings_of(sample_import, replaced, in_one) == [warning]
+    [warning] = warnings_of(sample_import, Change("add", "MC-4002", assembly="AS-1100"))
+    assert warning == 'added part "MC-4002" is not released: its state is in_review'
+
+
+def test_ac6_1_only_added_parts_give_a_warning():
+    data = product([("TOP", "OLD")], states={"TOP": "in_work", "OLD": "obsolete"}, more_parts=["N"])
+    assert warnings_of(data, Change("replace", "OLD", "N"), Change("revise", "OLD")) == []
+
+
+def test_ac6_2_added_part_is_already_used(sample_import):
+    [warning] = warnings_of(sample_import, Change("add", "WB-4202", assembly="AS-2100"))
+    assert warning == 'added part "WB-4202" is already used directly in "AS-2100"'
+    # Only assemblies that change count: here WB-4202 is used elsewhere.
+    assert warnings_of(sample_import, Change("add", "WB-4202", assembly="AS-1100")) == []
+    # DA-4101 is replaced in both assemblies, and only one of them uses WB-4201 already.
+    [warning] = warnings_of(sample_import, Change("replace", "DA-4101", "WB-4201"))
+    assert warning == 'replacement "WB-4201" is already used directly in "AS-1100"'
+
+
+def test_ac6_2_names_at_most_10_assemblies():
+    links = [(f"A{i:02}", child) for i in range(12) for child in ("OLD", "NEW")]
+    [warning] = warnings_of(product(links), Change("replace", "OLD", "NEW"))
+    assert '"A09" (the first 10 of 12)' in warning
+    assert "A10" not in warning
