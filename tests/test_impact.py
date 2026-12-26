@@ -193,6 +193,24 @@ def test_ac3_3_documents_of_a_part_without_parents(sample_import):
     ]
 
 
+def test_ac4_1_changed_and_affected_part(sample_import):
+    impact = impact_of(sample_import, WIRE_CHANGE, Change("revise", "AS-1100"))
+    assert numbers(impact.removed_parts) == ["WB-4201"]
+    assert numbers(impact.added_parts) == ["WB-4202"]
+    assert numbers(impact.revised_parts) == ["AS-1100"]
+    assert paths(impact) == {"FG-1001": "FG-1001 > AS-1100", "FG-1002": "FG-1002 > AS-1100"}
+    assert {item.change_number for item in impact.affected_parts} == {2}
+    documents = [item.document_id for item in impact.affected_documents]
+    assert documents == [f"DOC-00{i}" for i in range(1, 9)]
+
+
+def test_ac4_2_repeated_changes_count_once(sample_import):
+    revise = Change("revise", "PK-6001")
+    impact = impact_of(sample_import, WIRE_CHANGE, WIRE_CHANGE, revise, WIRE_CHANGE)
+    assert [(item.number, item.kind) for item in impact.changes] == [(1, "replace"), (2, "revise")]
+    assert impact == impact_of(sample_import, WIRE_CHANGE, revise)
+
+
 def test_ac9_3_a_huge_number_of_paths():
     pairs = [(f"L{level:02}-A", f"L{level:02}-B") for level in range(1, 51)]
     links = [("TOP", part) for part in pairs[0]]

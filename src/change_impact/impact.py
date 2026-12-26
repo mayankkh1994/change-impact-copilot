@@ -95,6 +95,7 @@ class _Product:
 
 def find_impact(data: ImportData, changes: Sequence[Change]) -> Impact:
     product = _Product(data)
+    changes = list(dict.fromkeys(changes))  # a repeated change counts once
     numbered = list(enumerate(changes, start=1))
 
     removed = {change.part for change in changes if change.kind in ("replace", "remove")}
