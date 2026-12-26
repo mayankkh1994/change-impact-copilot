@@ -1,7 +1,7 @@
 Stage: IMPLEMENTING
 Spec approved: yes, 2026-12-26
 Branch: feature/001-bom-import
-Review round: 0
+Review round: 1
 
 Log:
 - 2026-12-26 SPEC: feature started, request sent to requirement-analyst
@@ -9,3 +9,7 @@ Log:
 - 2026-12-26 SPEC: owner accepted all recommendations and both highlighted assumptions; sent back to finalise
 - 2026-12-26 AWAITING_APPROVAL: spec is READY; waiting for the owner at gate 1
 - 2026-12-26 IMPLEMENTING: owner approved the spec ("Approve the spec"); sent to implementer
+- 2026-12-26 REVIEWING: 11 tasks done at 219c87e; tests and ruff pass, pip-audit and gitleaks NOT RUN; round 1 sent to reviewer
+- 2026-12-26 REVIEWING: owner approved installing the scanners; pip-audit clean after upgrading pip in .venv; gitleaks clean on Git history and project folders
+- 2026-12-26 READY_TO_MERGE: round 1 PASS with 4 MINOR findings, three reproduced (round-1-followup.md); waiting for the owner at gate 2
+- 2026-12-26 IMPLEMENTING: owner chose to fix all four MINOR findings before merging ("Fix them first")
