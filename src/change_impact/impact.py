@@ -6,15 +6,20 @@ grow exponentially.
 """
 
 import logging
-from collections.abc import Iterable, Sequence, Set
+from collections.abc import Iterable, Iterator, Sequence, Set
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from change_impact.problems import escape_text, show_value
 from change_impact.storage import Document, ImportData, Part
 
 logger = logging.getLogger(__name__)
 
+MAX_CHANGES = 20
+MAX_LISTED_ASSEMBLIES = 10
+
 ChangeKind = Literal["replace", "remove", "add", "revise"]
+ChangeField = Literal["part", "replacement", "assembly"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +77,24 @@ class Impact:
 
 
 @dataclass(frozen=True, slots=True)
+class ChangeError:
+    """A reason to refuse the changes. `message` is already safe to display."""
+
+    change_number: int | None
+    """None if the error is about the whole run."""
+    field: ChangeField | None
+    message: str
+
+
+@dataclass(frozen=True, slots=True)
+class ImpactResult:
+    """Either the impact, or the errors that explain why there is none."""
+
+    impact: Impact | None
+    errors: list[ChangeError]
+
+
+@dataclass(frozen=True, slots=True)
 class _Step:
     """The first step of the shortest path from a part down to a changed part."""
 
@@ -92,12 +115,144 @@ class _Product:
     def select(self, part_numbers: Iterable[str]) -> list[Part]:
         return [self.parts[number] for number in sorted(part_numbers)]
 
+    def show(self, part_number: str) -> str:
+        """Quote a part number. A known one is never cut: a cut one could name another part."""
+        if part_number in self.parts:
+            return f'"{escape_text(part_number)}"'
+        return show_value(part_number)
 
-def find_impact(data: ImportData, changes: Sequence[Change]) -> Impact:
-    product = _Product(data)
-    changes = list(dict.fromkeys(changes))  # a repeated change counts once
-    numbered = list(enumerate(changes, start=1))
+    def list_assemblies(self, assemblies: list[str]) -> str:
+        listed = ", ".join(map(self.show, assemblies[:MAX_LISTED_ASSEMBLIES]))
+        if len(assemblies) > MAX_LISTED_ASSEMBLIES:
+            listed += f" (the first {MAX_LISTED_ASSEMBLIES} of {len(assemblies)})"
+        return listed
 
+
+def find_impact(data: ImportData, changes: Sequence[Change]) -> ImpactResult:
+    """Return everything the changes affect, or all errors if any change is wrong.
+
+    Changes are numbered from 1 in the given order, after repeats are left out.
+    """
+    changes = list(dict.fromkeys(changes))
+    errors = _check_count(changes)
+    if not errors:
+        product = _Product(data)
+        numbered = list(enumerate(changes, start=1))
+        errors = [
+            ChangeError(number, field, message)
+            for number, change in numbered
+            for field, message in _check_change(product, change)
+        ]
+    if errors:
+        logger.info("Impact check refused: %d errors", len(errors))
+        return ImpactResult(None, errors)
+
+    impact = _combine(data, product, numbered)
+    logger.info(
+        "Impact on import %d: %d changes, %d affected parts, %d affected documents",
+        impact.import_number,
+        len(impact.changes),
+        len(impact.affected_parts),
+        len(impact.affected_documents),
+    )
+    return ImpactResult(impact, [])
+
+
+def _check_count(changes: list[Change]) -> list[ChangeError]:
+    if not changes:
+        return [ChangeError(None, None, "no change was given")]
+    if len(changes) > MAX_CHANGES:
+        message = f"{len(changes)} different changes were given; the limit is {MAX_CHANGES}"
+        return [ChangeError(None, None, message)]
+    return []
+
+
+def _check_change(product: _Product, change: Change) -> Iterator[tuple[ChangeField, str]]:
+    part = product.show(change.part)
+    assembly = None if change.assembly is None else product.show(change.assembly)
+
+    if change.part not in product.parts:
+        yield "part", f"part {part} is not in the current import"
+    if change.replacement is not None and change.replacement not in product.parts:
+        replacement = product.show(change.replacement)
+        message = f"replacement {replacement} for part {part} is not in the current import"
+        yield "replacement", message
+    if change.assembly is not None and change.assembly not in product.parts:
+        yield "assembly", f"assembly {assembly} for part {part} is not in the current import"
+
+    if change.kind == "add" and assembly is None:
+        yield "assembly", f"to add part {part}, also give the assembly it is added to"
+    if change.kind == "revise" and assembly is not None:
+        message = (
+            f"a revision of part {part} applies everywhere the part is used: leave out assembly "
+            f"{assembly}, or replace the part in that assembly instead"
+        )
+        yield "assembly", message
+    if change.replacement == change.part:
+        message = f"part {part} cannot be replaced with itself: use a revision instead"
+        yield "replacement", message
+    if change.kind in ("replace", "remove") and change.part in product.parts:
+        yield from _check_use(product, change)
+    yield from _check_circular(product, change)
+
+
+def _check_use(product: _Product, change: Change) -> Iterator[tuple[ChangeField, str]]:
+    part = product.show(change.part)
+    users = sorted(product.parents.get(change.part, ()))
+    if change.assembly is None:
+        if not users:
+            yield "part", f"part {part} is not used in any assembly"
+    elif change.assembly in product.parts and change.assembly not in users:
+        used_in = (
+            f"it is used directly in {product.list_assemblies(users)}"
+            if users
+            else "no assembly uses it"
+        )
+        assembly = product.show(change.assembly)
+        yield "part", f"part {part} is not used directly in assembly {assembly}; {used_in}"
+
+
+def _check_circular(product: _Product, change: Change) -> Iterator[tuple[ChangeField, str]]:
+    added = change.added_part
+    if added not in product.parts or change.replacement == change.part:
+        return
+    assembly = _find_contained(product, added, _changed_assemblies(product, change))
+    if assembly is None:
+        return
+    reason = "it is that assembly" if assembly == added else "it already contains that assembly"
+    subject = f"part {product.show(added)}"
+    if change.kind == "replace":
+        subject = f"replacement {product.show(added)} for part {product.show(change.part)}"
+    message = (
+        f"{subject} cannot be used in assembly {product.show(assembly)}, because {reason}: "
+        "the change would make the BOM circular"
+    )
+    yield "part" if change.kind == "add" else "replacement", message
+
+
+def _changed_assemblies(product: _Product, change: Change) -> list[str]:
+    """The assemblies that get a different list of children."""
+    if change.assembly is not None:
+        return [change.assembly]
+    return sorted(product.parents.get(change.part, ())) if change.kind != "add" else []
+
+
+def _find_contained(product: _Product, part: str, assemblies: list[str]) -> str | None:
+    """Return one of the assemblies that is the part or is below it, or None."""
+    came_from = {assembly: assembly for assembly in assemblies}
+    waiting = list(came_from)
+    for current in waiting:  # grows while it is read
+        if current == part:
+            return came_from[current]
+        for parent in product.parents.get(current, ()):
+            if parent not in came_from:
+                came_from[parent] = came_from[current]
+                waiting.append(parent)
+    return None
+
+
+def _combine(data: ImportData, product: _Product, numbered: list[tuple[int, Change]]) -> Impact:
+    changes = [change for _, change in numbered]
     removed = {change.part for change in changes if change.kind in ("replace", "remove")}
     added = {change.added_part for change in changes if change.added_part is not None}
     revised = {change.part for change in changes if change.kind == "revise"}

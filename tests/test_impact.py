@@ -17,7 +17,9 @@ def expected(name):
 
 
 def impact_of(data, *changes):
-    return find_impact(data, changes)
+    result = find_impact(data, changes)
+    assert result.errors == []
+    return result.impact
 
 
 def numbers(parts):
