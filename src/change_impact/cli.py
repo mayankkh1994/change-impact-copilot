@@ -3,8 +3,10 @@
 import argparse
 import io
 import logging
+import os
 import sys
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import replace
 
 from change_impact.impact import Change, find_impact
@@ -19,6 +21,10 @@ logger = logging.getLogger(__name__)
 DEFAULT_DATABASE = "change_impact.db"
 MAX_SHOWN_PROBLEMS = 100
 EXIT_CANCELLED = 130  # the usual code for a command stopped with Ctrl+C
+
+
+class OutputError(Exception):
+    """The result cannot be written to standard output. The message is safe to display."""
 
 
 class _AddChange(argparse.Action):
@@ -114,7 +120,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "impact":
             return _run_impact(args)
         return _run_list(args)
-    except StorageError as error:
+    except (StorageError, OutputError) as error:
         _print_error(str(error))
     except KeyboardInterrupt:
         if args.command == "impact":
@@ -136,6 +142,32 @@ def _print_error(message: str) -> None:
     print(f"Error: {message}", file=sys.stderr)
 
 
+def _write_output(text: str, note: str = "") -> None:
+    """Write a result to standard output, now, so that a failure is reported here.
+
+    `note` is added to the error message, for what the user must know even without the output.
+    """
+    try:
+        if sys.stdout is None:  # Python does this if the command is started without one
+            raise OSError
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except OSError as error:
+        _discard_output()
+        message = f"The output could not be written completely ({type(error).__name__}). {note}"
+        raise OutputError(message.rstrip()) from error
+
+
+def _discard_output() -> None:
+    """Send what is left in the buffer nowhere. Python would otherwise fail on it at exit."""
+    with suppress(AttributeError, OSError):
+        null_device = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(null_device, sys.stdout.fileno())
+        finally:
+            os.close(null_device)
+
+
 def _run_import(args: argparse.Namespace) -> int:
     result = import_files(args.parts, args.bom, args.documents, args.db)
     _print_problems("Warning", result.warnings)
@@ -146,23 +178,24 @@ def _run_import(args: argparse.Namespace) -> int:
         print(f"Nothing was saved. Total errors: {len(result.errors)}", file=sys.stderr)
         return 1
     if result.already_loaded:
-        print(f"This data is already loaded as import {result.number}. No new import was made.")
+        message = f"This data is already loaded as import {result.number}. No new import was made."
     else:
-        print(f"Saved import {result.number}: {_describe_counts(result.counts)}.")
+        message = f"Saved import {result.number}: {_describe_counts(result.counts)}."
+    _write_output(f"{message}\n", note=message)
     return 0
 
 
 def _run_list(args: argparse.Namespace) -> int:
     imports = list_imports(args.db)
-    if not imports:
-        print("There are no imports yet.")
+    lines = [] if imports else ["There are no imports yet."]
     for position, item in enumerate(imports):
         names = ", ".join(map(escape_text, (item.parts_file, item.bom_file, item.documents_file)))
         current = " (current)" if position == 0 else ""
-        print(
+        lines.append(
             f"Import {item.number}{current}: {item.imported_at:%Y-%m-%d %H:%M:%S} UTC, "
             f"{_describe_counts(item.counts)}, from {names}"
         )
+    _write_output("\n".join(lines) + "\n")
     return 0
 
 
@@ -184,8 +217,7 @@ def _run_impact(args: argparse.Namespace) -> int:
         return 1
     for warning in result.impact.warnings:
         print(f"Warning: {warning}", file=sys.stderr)
-    sys.stdout.write(describe_impact(result.impact))
-    sys.stdout.flush()  # so that a problem with writing is reported here
+    _write_output(describe_impact(result.impact))
     return 0
 
 
