@@ -122,7 +122,7 @@ def test_ac8_3_wrong_options_show_usage(options, message, capsys):
     assert stopped.value.code == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "usage: python -m change_impact" in captured.err
+    assert captured.err.startswith("usage: python -m change_impact impact [-h]")
     assert message in captured.err.splitlines()[-1]
 
 

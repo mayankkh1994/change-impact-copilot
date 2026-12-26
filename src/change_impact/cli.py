@@ -10,7 +10,7 @@ from dataclasses import replace
 from change_impact.impact import Change, find_impact
 from change_impact.impact_report import describe_impact
 from change_impact.importer import import_files
-from change_impact.problems import Problem, escape_text
+from change_impact.problems import Problem, escape_text, show_value
 from change_impact.storage import StorageError, list_imports, read_current_import
 from change_impact.validation import Counts
 
@@ -64,7 +64,6 @@ def build_parser() -> argparse.ArgumentParser:
         "Give one or more changes.",
         allow_abbrev=False,
     )
-    impact_command.set_defaults(usage_error=impact_command.error)
     for option, names, explanation in (
         ("--replace", ("OLD", "NEW"), "replace a part, everywhere or in one assembly"),
         ("--remove", ("PART",), "remove a part, everywhere or from one assembly"),
@@ -88,6 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     for command in (import_command, list_command, impact_command):
+        command.set_defaults(usage_error=command.error)  # shows the usage of this command
         command.add_argument(
             "--db",
             default=DEFAULT_DATABASE,
@@ -102,7 +102,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         if isinstance(stream, io.TextIOWrapper):
             # Not every terminal can show every character. That must not stop the command.
             stream.reconfigure(errors="backslashreplace")
-    args = build_parser().parse_args(argv)
+    # parse_args would report unknown words with the general usage, and without escaping them.
+    args, unknown = build_parser().parse_known_args(argv)
+    if unknown:
+        args.usage_error(f"unrecognized arguments: {', '.join(map(show_value, unknown))}")
     if args.command == "impact" and not args.changes:
         args.usage_error("give at least one of --replace, --remove, --add and --revise")
     try:
