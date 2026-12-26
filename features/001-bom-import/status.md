@@ -1,4 +1,4 @@
-Stage: READY_TO_MERGE
+Stage: DONE
 Spec approved: yes, 2026-12-26
 Branch: feature/001-bom-import
 Review round: 2
@@ -16,3 +16,4 @@ Log:
 - 2026-12-26 REVIEWING: four fixes done at 0db1328; all checks and scans pass, three reproductions no longer fail; round 2 sent to a new reviewer
 - 2026-12-26 READY_TO_MERGE: round 2 PASS; 1 MINOR finding, the 20-loop limit, needs the owner to accept a note in the spec; waiting at gate 2
 - 2026-12-26 READY_TO_MERGE: owner accepted the 20-loop limit (added to AC5.3) and approved the merge ("Accept and merge")
+- 2026-12-26 DONE: merged into main at 95baa22; all 178 tests and ruff pass on main
