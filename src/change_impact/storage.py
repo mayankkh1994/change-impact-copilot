@@ -179,25 +179,37 @@ def _connect(path: PathLike) -> Iterator[sqlite3.Connection]:
 
 
 def save_import(path: PathLike, files: ValidatedFiles) -> SaveResult:
-    """Save files that passed all checks as the new current import, or change nothing."""
+    """Save files that passed all checks as the new current import, or change nothing.
+
+    The empty tables are saved first, in their own short transaction. If a first import is
+    killed later, the file is then already marked as this tool's database, so the next command
+    accepts it and SQLite removes the unfinished data.
+    """
     if files.errors:
         raise ValueError("files with errors must not be saved")
     check_database(path)
     is_new_file = not os.path.lexists(path)
     try:
         with _connect(path) as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            try:
-                result = _save(connection, files)
-                connection.execute("COMMIT")
-            except BaseException:
-                if connection.in_transaction:
-                    connection.execute("ROLLBACK")
-                raise
-            return result
+            with _transaction(connection):
+                _create_tables(connection)
+            with _transaction(connection):
+                return _save(connection, files)
     except BaseException:
         if is_new_file:
             _remove_if_empty(path)
+        raise
+
+
+@contextmanager
+def _transaction(connection: sqlite3.Connection) -> Iterator[None]:
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+        connection.execute("COMMIT")
+    except BaseException:
+        if connection.in_transaction:
+            connection.execute("ROLLBACK")
         raise
 
 
@@ -207,13 +219,20 @@ def _remove_if_empty(path: PathLike) -> None:
             os.unlink(path)
 
 
-def _save(connection: sqlite3.Connection, files: ValidatedFiles) -> SaveResult:
-    if not connection.execute("SELECT 1 FROM sqlite_master").fetchone():
+def _has_tables(connection: sqlite3.Connection) -> bool:
+    """Whether the tables exist. They do not if creating them was itself interrupted."""
+    return connection.execute("SELECT 1 FROM sqlite_master").fetchone() is not None
+
+
+def _create_tables(connection: sqlite3.Connection) -> None:
+    if not _has_tables(connection):
         for statement in _SCHEMA:
             connection.execute(statement)
         connection.execute(f"PRAGMA application_id = {APPLICATION_ID}")
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
+
+def _save(connection: sqlite3.Connection, files: ValidatedFiles) -> SaveResult:
     inputs = (files.parts, files.bom, files.documents)
     hashes = tuple(file.sha256 for file in inputs)
     current = connection.execute(
@@ -264,6 +283,8 @@ def list_imports(path: PathLike) -> list[ImportSummary]:
     if not check_database(path):
         return []
     with _connect(path) as connection:
+        if not _has_tables(connection):
+            return []
         rows = connection.execute(
             "SELECT number, imported_at, parts_file, bom_file, documents_file, "
             "part_count, link_count, document_count FROM imports ORDER BY number DESC"
@@ -289,6 +310,8 @@ def _read(path: PathLike, find_number: str, parameters: tuple[int, ...]) -> Impo
         return None
     with _connect(path) as connection:
         connection.execute("BEGIN")  # all queries see the same state
+        if not _has_tables(connection):
+            return None
         found = connection.execute(find_number, parameters).fetchone()
         if not found or found[0] is None:
             return None

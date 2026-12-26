@@ -9,6 +9,8 @@ import pytest
 from conftest import document, link, part
 
 from change_impact.storage import (
+    APPLICATION_ID,
+    SCHEMA_VERSION,
     StorageError,
     list_imports,
     read_current_import,
@@ -160,4 +162,14 @@ def test_reading_without_a_database_creates_no_file(database):
 def test_empty_file_is_treated_as_a_new_database(database, make_files):
     database.touch()
     assert list_imports(database) == []
+    assert save(database, make_files()).number == 1
+
+
+def test_marked_database_without_tables_can_be_used(database, make_files):
+    connection = sqlite3.connect(database)
+    connection.execute(f"PRAGMA application_id = {APPLICATION_ID}")
+    connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    connection.close()
+    assert list_imports(database) == []
+    assert read_current_import(database) is None
     assert save(database, make_files()).number == 1
