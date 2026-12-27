@@ -29,7 +29,7 @@ from change_impact.web.forms import (
     read_rows,
     read_searched_number,
     row_field_names,
-    save_upload,
+    store_files,
 )
 from change_impact.web.jobs import Job
 from change_impact.web.lists import cut_page, page_of
@@ -253,28 +253,17 @@ class _Pages:
     # Import
 
     async def import_files(self, request: Request) -> Response:
-        async with read_form(request, files=FILES) as form:
-            errors = [
-                FieldError(f"{name}-file", f"Choose the {label}.")
-                for name, label in FILES.items()
-                if not is_chosen(form[name])
-            ]
-            if errors:
-                return await run_in_threadpool(self._start_page, 422, import_errors=errors)
-            names = [clean_name(form[name].filename) for name in FILES]
-            paths: list[Path] = []
-            try:
-                for name in FILES:
-                    paths.append(
-                        await run_in_threadpool(
-                            save_upload, form[name], self._workspace.upload_folder
-                        )
-                    )
-                    await form[name].close()  # so that no file is there twice
-            except BaseException:
-                delete_files(paths)
-                raise
-        job = self._workspace.start_import(paths, names)
+        files = await store_files(request, FILES, self._workspace.upload_folder)
+        paths = [files[name].path for name in FILES]
+        errors = [
+            FieldError(f"{name}-file", f"Choose the {label}.")
+            for name, label in FILES.items()
+            if not files[name].is_chosen
+        ]
+        if errors:
+            delete_files(paths)
+            return await run_in_threadpool(self._start_page, 422, import_errors=errors)
+        job = self._workspace.start_import(paths, [files[name].name for name in FILES])
         if job is None:
             errors = [FieldError("parts-file", _TOO_MANY_JOBS)]
             return await run_in_threadpool(self._start_page, 503, import_errors=errors)

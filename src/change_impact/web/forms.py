@@ -2,21 +2,23 @@
 
 import re
 import secrets
-import shutil
-from collections.abc import AsyncIterator, Collection, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Collection, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, BinaryIO, Literal
 
 from fastapi import Request
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
-from starlette.datastructures import UploadFile
+from python_multipart.multipart import parse_options_header
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers, UploadFile
 from starlette.exceptions import HTTPException
+from starlette.formparsers import MultiPartException, MultiPartParser
 
 from change_impact.impact import MAX_CHANGES, Change, ChangeError
 from change_impact.web.request_checks import MAX_FORM_BYTES
-from change_impact.web.workspace import ChangeRow, ChangesRefused
+from change_impact.web.workspace import ChangeRow, ChangesRefused, delete_files
 
 MAX_VALUE_LENGTH = 1_000
 MAX_NAME_LENGTH = 255
@@ -83,12 +85,73 @@ def clean_name(filename: str | None) -> str:
     return re.split(r"[\\/]", filename or "")[-1][:MAX_NAME_LENGTH] or "file without a name"
 
 
-def save_upload(upload: UploadFile, folder: Path) -> Path:
-    """Copy an uploaded file to a generated name in the folder."""
-    path = folder / secrets.token_hex(16)
-    with path.open("xb") as target:
-        shutil.copyfileobj(upload.file, target)
-    return path
+@dataclass(frozen=True, slots=True)
+class StoredFile:
+    path: Path
+    name: str
+    """For display."""
+    is_chosen: bool
+
+
+async def store_files(
+    request: Request, names: Collection[str], folder: Path
+) -> dict[str, StoredFile]:
+    """Read a form that must have exactly these files, each once, and store them in the folder.
+
+    The caller must delete them. If this raises an exception, there is nothing to delete.
+    """
+    kind, _ = parse_options_header(request.headers.get("Content-Type"))
+    if kind != b"multipart/form-data":
+        async for _ in request.stream():  # so that a body that is too large gets its own answer
+            pass
+        raise RefusedFormError
+    parser = _StoringParser(request.headers, request.stream(), folder, max_files=len(names))
+    is_stored = False
+    try:
+        pairs = (await parser.parse()).multi_items()
+        await run_in_threadpool(parser.close_files)
+        uploads = dict(pairs)
+        if len(pairs) != len(uploads) or uploads.keys() != set(names):
+            raise RefusedFormError
+        stored = {
+            name: StoredFile(Path(upload.file.name), clean_name(upload.filename), is_chosen(upload))
+            for name, upload in uploads.items()
+        }
+        is_stored = True
+        return stored
+    except MultiPartException:
+        raise RefusedFormError from None
+    finally:
+        if not is_stored:
+            parser.close_files()
+            delete_files([Path(file.name) for file in parser.files])
+
+
+class _StoringParser(MultiPartParser):
+    """Writes each file where the import reads it.
+
+    The parser of the library writes to temporary files without a name, which would have to be
+    copied. Uploads would then be on disk twice.
+    """
+
+    def __init__(
+        self, headers: Headers, stream: AsyncGenerator[bytes], folder: Path, max_files: int
+    ) -> None:
+        super().__init__(headers, stream, max_files=max_files, max_fields=0)
+        self.files: list[BinaryIO] = []
+        self._folder = folder
+
+    def on_headers_finished(self) -> None:
+        super().on_headers_finished()
+        upload = self._current_part.file  # None if the part is not a file
+        if upload is not None:
+            upload.file.close()  # still empty, and only in memory
+            upload.file = (self._folder / secrets.token_hex(16)).open("xb+")
+            self.files.append(upload.file)
+
+    def close_files(self) -> None:
+        for file in self.files:
+            file.close()
 
 
 # The form for part numbers

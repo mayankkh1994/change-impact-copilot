@@ -62,6 +62,9 @@ class RequestChecks:
             if refusal is None:
                 try:
                     exchange.limit = _body_limit(scope)
+                    if scope["method"] not in ("GET", "HEAD") and scope["path"] != IMPORT_PATH:
+                        # The app does not read every body, for example if a form has no fields.
+                        await exchange.read_body()
                     await self._app(scope, exchange.receive, exchange.send)
                 except _BodyTooLargeError:
                     pass
@@ -132,6 +135,7 @@ class _Exchange:
         self._send = send
         self._received = 0
         self._body_ended = False
+        self._body: bytes | None = None
         self._start = time.perf_counter()
 
     @property
@@ -140,6 +144,22 @@ class _Exchange:
 
     async def receive(self) -> Message:
         """Pass on the body, but never more than the limit."""
+        if self._body is not None:
+            body, self._body = self._body, None
+            return {"type": "http.request", "body": body, "more_body": False}
+        return await self._receive_piece()
+
+    async def read_body(self) -> None:
+        """Read the whole body, if it is not above the limit, before the app sees any of it."""
+        pieces = []
+        while not self._body_ended:
+            message = await self._receive_piece()
+            if message["type"] == "http.disconnect":
+                raise ClientDisconnect
+            pieces.append(message.get("body", b""))
+        self._body = b"".join(pieces)
+
+    async def _receive_piece(self) -> Message:
         message = await self._read()
         if self._received > self.limit:
             self.is_too_large = True

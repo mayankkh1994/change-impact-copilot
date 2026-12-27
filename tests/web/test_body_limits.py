@@ -1,13 +1,17 @@
 """The size of a request is limited while it arrives, and wrong forms are refused (R12)."""
 
-import tempfile
+from collections import Counter
 
 import pytest
+from sample_answers import ECR_001
+from starlette.datastructures import UploadFile
 
+from change_impact.importer import import_files
+from change_impact.model_client import ModelError
 from change_impact.web.forms import row_field_names
 from change_impact.web.request_checks import MAX_FORM_BYTES, MEGABYTE
 from web.browser import ORIGIN, Page, encode_multipart, send_in_pieces
-from web.conftest import SAMPLE_FILES, WIRE
+from web.conftest import SAMPLE_FILES, WIRE, wait_for_outcome
 
 EMPTY_ROWS = dict.fromkeys(row_field_names(), "")
 
@@ -27,16 +31,29 @@ def assert_refused(web, page, status):
 
 @pytest.fixture
 def written(monkeypatch):
-    """Count what reaches the temporary files of the form parser."""
-    sizes = []
+    """Count the bytes that go into each file while the form arrives, by the path of the file."""
+    sizes = Counter()
+    write = UploadFile.write
 
-    class Counted(tempfile.SpooledTemporaryFile):
-        def write(self, data):
-            sizes.append(len(data))
-            return super().write(data)
+    async def count(self, data):
+        sizes[self.file.name] += len(data)
+        await write(self, data)
 
-    monkeypatch.setattr("starlette.formparsers.SpooledTemporaryFile", Counted)
+    monkeypatch.setattr(UploadFile, "write", count)
     return sizes
+
+
+@pytest.fixture
+def imported(monkeypatch):
+    """Return the paths that the import gets, with their sizes at that moment."""
+    seen = {}
+
+    def look(*arguments, **options):
+        seen.update({str(path): path.stat().st_size for path in arguments[:3]})
+        return import_files(*arguments, **options)
+
+    monkeypatch.setattr("change_impact.web.workspace.import_files", look)
+    return seen
 
 
 @pytest.mark.parametrize("chunked", [False, True])
@@ -56,7 +73,7 @@ def test_ac12_1_an_import_that_is_too_large(ready, written, chunked):
         page = send(web, "/import", b"".join(pieces()), boundary)
     assert_refused(web, page, 413)
     assert "151 MB in total" in page.text
-    assert sum(written) <= 151 * MEGABYTE
+    assert sum(written.values()) <= 151 * MEGABYTE
     assert bool(written) == chunked  # a truthful length is enough to refuse it at once
 
 
@@ -75,12 +92,60 @@ def test_ac12_1_another_form_that_is_too_large(ready, address, chunked):
     assert "100 KB" in page.text
 
 
-def test_ac12_1_the_largest_import_is_accepted(start_app, written):
+@pytest.mark.parametrize("chunked", [False, True])
+@pytest.mark.parametrize("kind", ["text/plain", "application/x-www-form-urlencoded", None])
+def test_ac12_1_a_form_without_fields_has_no_effect(ready, check_wire, prepare, kind, chunked):
+    web = ready(ModelError("timeout", "No answer."), ECR_001)
+    failed = web.browser.submit(prepare(web, "Replace A"), "Send")
+    result = check_wire(web)
+    page = prepare(web, "Replace B")
+    before = len(web.workspace._preparations)
+    sent = web.sent()
+    for address in (
+        page.form("Send").attributes["action"],
+        page.form("Do not send").attributes["action"],
+        failed.form("Prepare the same text again").attributes["action"],
+        f"{result.path}/paragraph",
+    ):
+        headers = {} if kind is None else {"Content-Type": kind}
+        if chunked:
+            refused = send_in_pieces(web.app, address, [bytes(1000)] * 200, headers)
+        else:
+            headers["Origin"] = ORIGIN
+            content = bytes(200_000)
+            refused = Page(web.browser.client.post(address, content=content, headers=headers))
+        assert refused.status == 413 and "100 KB" in refused.text, address
+    assert web.sent() == sent and len(web.workspace._preparations) == before
+    assert web.browser.get(page.path).has_button("Send")
+    assert web.browser.submit(page, "Send").status == 502  # an unusable answer, so it was sent
+    assert len(web.sent()) == len(sent) + 1
+
+
+def test_ac12_1_an_import_that_is_not_form_data(ready):
+    web = ready()
+    pieces = (bytes(MEGABYTE) for _ in range(152))
+    page = send_in_pieces(web.app, "/import", pieces, {"Content-Type": "text/plain"})
+    assert_refused(web, page, 413)
+
+
+def test_ac12_1_the_largest_import_is_accepted(start_app, written, imported):
     web = start_app()
     files = {name: (f"{name}.csv", b"a" * 50 * MEGABYTE) for name in SAMPLE_FILES}
     page = web.browser.submit(web.browser.get("/"), "Import the three files", files=files)
     assert page.status in (200, 422)  # still running, or refused because of its content
-    assert sum(written) == 150 * MEGABYTE
+    assert sum(written.values()) == 150 * MEGABYTE
+    # The import reads the very files that the form was written to, so there is no second copy.
+    assert imported == written
+
+
+def test_ac12_1_a_file_above_its_own_limit_is_not_copied(ready, written, imported):
+    web = ready()
+    files = SAMPLE_FILES | {"bom": ("large.csv", b"a" * 140 * MEGABYTE)}
+    page = web.browser.submit(web.browser.get("/"), "Import the three files", files=files)
+    page = wait_for_outcome(web, page) if page.heading == "Import of three files" else page
+    assert "BOM file large.csv The file is larger than the limit of 50 MB" in page.text
+    assert imported == written and max(written.values()) == 140 * MEGABYTE
+    assert not list(web.workspace.upload_folder.iterdir())
 
 
 def test_ac12_2_the_limits_of_one_file(ready):
