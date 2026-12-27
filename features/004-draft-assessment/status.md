@@ -1,4 +1,4 @@
-Stage: PASSED REVIEW, fixing 3 MINOR before gate 2
+Stage: PASSED REVIEW, waiting for gate 2 (merge)
 Spec approved: yes, 2026-12-27, by the orchestrator under the owner's "Merges only" choice
 Branch: feature/004-draft-assessment (from feature/003-ecr-reader)
 Review round: 2
@@ -12,3 +12,4 @@ Log:
 - 2026-12-27 FIXING: review round 1 CHANGES_REQUIRED: 1 MAJOR (a connection that cannot be set up loses the assessment), reproduced by the orchestrator, and 3 MINOR; see review/round-1.md. All four are fixed. Orchestrator clarified AC7.6, AC9.1, new AC2.6, and AC6.19 of feature 003
 - 2026-12-27 REVIEW: all four findings fixed; all 1123 tests and the other checks pass in the own run of the orchestrator at 47c9147; review round 2 started on a separate copy, while 005 is built
 - 2026-12-27 PASSED REVIEW: round 2 PASS with 3 MINOR (several folders in SSL_CERT_DIR, malformed proxy host name, README on PowerShell ">"); see review/round-2.md. They are fixed on this branch in a separate copy while 005 is built, then merged into 005. Live check NOT RUN (owner decision)
+- 2026-12-27 PASSED REVIEW: the 3 MINOR findings of round 2 are fixed; all 1137 tests, ruff and gitleaks pass in the own run of the orchestrator at 61f798f. No further review round for these small fixes; they are part of the diff the 005 reviewer gets
