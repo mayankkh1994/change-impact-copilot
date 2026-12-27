@@ -23,6 +23,7 @@ from change_impact.request_reader import read_request
 from change_impact.storage import (
     Document,
     ImportData,
+    ImportId,
     ImportSummary,
     StorageError,
     list_imports,
@@ -39,6 +40,9 @@ MAX_WAITING_JOBS = 5
 MAX_REMEMBERED = 50
 """How many finished jobs, and how many texts that were not sent, are remembered."""
 MAX_SHOWN_PROBLEMS = 100
+PAGE_LOCK_SECONDS = 1.0
+"""How long a page waits for a locked database. The server cannot stop before this ends, because
+Python waits at exit for the threads that make the pages. The threads of the jobs can be left."""
 
 NO_IMPORT = "There is no import yet. Import data first."
 _SAVED_OR_NOT = "An import is saved completely or not at all: the start page shows what is in use."
@@ -61,6 +65,8 @@ class Result:
     assessment: Assessment
     rows: tuple[ChangeRow, ...] | None
     """The form it was made from, or None for a written request."""
+    import_id: ImportId
+    """The import it was made with. Its number alone could be that of another database."""
     reference: str = field(default_factory=new_reference)
     finished_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     usage: Usage | None = None
@@ -83,7 +89,8 @@ class Preparation:
     """A text that is shown before it is sent. Only this object decides what is sent."""
 
     text: str
-    import_number: int
+    import_id: ImportId
+    """The import that was in use when it was prepared."""
     source_name: str = ""
     pasted: bool = False
     result: Result | None = None
@@ -95,6 +102,10 @@ class Preparation:
     """The one call for this text."""
     was_busy: bool = False
     """Whether it was not sent at the last try, because another AI call was running."""
+
+    @property
+    def import_number(self) -> int:
+        return self.import_id.number
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,7 +188,7 @@ class Workspace:
         with self._lock:
             if self._saving:  # reading would wait for the import
                 return self._import_before
-        return next(iter(list_imports(self._database)), None)
+        return next(iter(list_imports(self._database, PAGE_LOCK_SECONDS)), None)
 
     def has_key(self) -> bool:
         try:
@@ -257,7 +268,7 @@ class Workspace:
             found = find_impact(data, changes)
             if found.impact is None:
                 return ChangesRefused(rows, tuple(dict.fromkeys(changes)), found.errors)
-            return self._keep(Result(assess_impact(found.impact), rows))
+            return self._keep(Result(assess_impact(found.impact), rows, data.id))
 
         return self._start_local(Job("check", import_number), work)
 
@@ -283,25 +294,24 @@ class Workspace:
         text: str,
         source_name: str,
         pasted: bool,
-        import_number: int,
+        import_id: ImportId,
         replaced_import: int | None = None,
     ) -> Preparation:
         """Store the text of a change request, to show it before it is sent."""
         return self._store(
-            Preparation(text, import_number, source_name, pasted, replaced_import=replaced_import)
+            Preparation(text, import_id, source_name, pasted, replaced_import=replaced_import)
         )
 
     def prepare_paragraph(self, result: Result) -> Preparation:
         """Store the facts of a result, to show them before they are sent."""
-        assessment = result.assessment
         return self._store(
-            Preparation(list_facts(assessment), assessment.import_number, result=result)
+            Preparation(list_facts(result.assessment), result.import_id, result=result)
         )
 
-    def prepare_again(self, preparation: Preparation, import_number: int) -> Preparation:
+    def prepare_again(self, preparation: Preparation, import_id: ImportId) -> Preparation:
         """Store the text of a request once more, for another call."""
         return self.prepare_request(
-            preparation.text, preparation.source_name, preparation.pasted, import_number
+            preparation.text, preparation.source_name, preparation.pasted, import_id
         )
 
     def _store(self, preparation: Preparation) -> Preparation:
@@ -346,13 +356,13 @@ class Workspace:
         try:
             with self._reading_or_saving:
                 data = self._read_data()
-            if data.number != preparation.import_number:
+            if data.id != preparation.import_id:
                 return ImportChanged(
                     self.prepare_request(
                         preparation.text,
                         preparation.source_name,
                         preparation.pasted,
-                        data.number,
+                        data.id,
                         replaced_import=preparation.import_number,
                     )
                 )
@@ -366,8 +376,8 @@ class Workspace:
             return replace(self._explain_failure(job, error), preparation=preparation)
         if found.reading is None:
             return Failed(found.error.message, 502, found.usage, preparation)
-        assessment = assess_reading(found.reading, preparation.source_name)
-        return self._keep(Result(assessment, None, usage=found.usage))
+        assessment = assess_reading(found.reading, preparation.source_name, preparation.pasted)
+        return self._keep(Result(assessment, None, data.id, usage=found.usage))
 
     def _add_paragraph(self, job: Job[Outcome], preparation: Preparation) -> Outcome:
         result = preparation.result
@@ -377,10 +387,11 @@ class Workspace:
         try:
             with self._reading_or_saving:
                 data = self._read_data()
-            if data.number != preparation.import_number:
-                result.paragraph_problem = (
-                    f"Nothing was sent, because import {data.number} is now in use."
-                )
+            if data.id != preparation.import_id:
+                reason = f"import {data.number} is now in use"
+                if data.number == preparation.import_number:
+                    reason = f"the database was replaced, and has another import {data.number}"
+                result.paragraph_problem = f"Nothing was sent, because {reason}."
                 return ResultReady(result)
             client = self._make_client(self.find_key())
         except (StorageError, ApiKeyError) as error:

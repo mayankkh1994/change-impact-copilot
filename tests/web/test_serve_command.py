@@ -1,10 +1,14 @@
 """The command itself, in its own process and over real HTTP (R1)."""
 
+import http.client
 import re
 import socket
+import sqlite3
 import subprocess
 import sys
+import threading
 import time
+from contextlib import closing, suppress
 from pathlib import Path
 
 import pytest
@@ -17,6 +21,12 @@ from change_impact.web.request_checks import SECURITY_HEADERS
 from web.browser import parse
 from web.conftest import SAMPLE_FILES, WIRE
 from web.server_process import run_server, serve
+
+ROWS = {
+    f"{name}-{number}": WIRE.get(f"{name}-{number}", "")
+    for number in range(1, 21)
+    for name in ("kind", "part", "replacement", "assembly")
+}
 
 # The real command, but with an AI call that does not end.
 SLOW = """
@@ -57,12 +67,7 @@ def test_ac1_1_and_ac8_1_the_whole_path(start_server, tmp_path, run):
         assert imported.status == 303
         page = server.request("GET", imported.getheader("Location"))
         assert b"Import 1 was saved" in page.content
-        rows = {
-            f"{name}-{number}": WIRE.get(f"{name}-{number}", "")
-            for number in range(1, 21)
-            for name in ("kind", "part", "replacement", "assembly")
-        }
-        checked = server.send_form("/changes", rows.items())
+        checked = server.send_form("/changes", ROWS.items())
         result = checked.getheader("Location")
         assert result.startswith("/results/")
         assert b"FG-1002" in server.request("GET", result).content
@@ -165,6 +170,40 @@ def test_ac1_4_stopped_during_an_import(start_server, tmp_path):
     assert (code, seconds < 5) == (130, True), log
     imports = list_imports(database)
     assert not imports or imports[0].counts.parts == 100_000
+
+
+@pytest.mark.parametrize("work", ["start page", "check", "import"])
+def test_ac1_4_stopped_while_the_database_is_locked(start_server, tmp_path, work):
+    """Another program holds the lock. SQLite cannot be interrupted while it waits for it."""
+    database = tmp_path / "change_impact.db"
+    with start_server(*serve()) as server:
+        imported = server.send_form("/import", files=SAMPLE_FILES.items())
+        assert (
+            b"Import 1 was saved" in server.request("GET", imported.getheader("Location")).content
+        )
+        content = SAMPLE_FILES["parts"][1] + b"NEW-1,A,New part,component,,released\n"
+        changed = SAMPLE_FILES | {"parts": ("parts.csv", content)}
+
+        def ask():
+            with suppress(OSError, http.client.HTTPException):  # it can be cut off by the stop
+                if work == "start page":
+                    server.request("GET", "/")
+                elif work == "check":
+                    server.send_form("/changes", ROWS.items())
+                else:
+                    server.send_form("/import", files=changed.items())
+
+        with closing(sqlite3.connect(database, isolation_level=None)) as other:
+            other.execute("BEGIN EXCLUSIVE")
+            client = threading.Thread(target=ask)
+            client.start()
+            time.sleep(0.4)
+            seconds, code, log = server.stop()
+            client.join()
+    assert (code, seconds < 5) == (130, True), (seconds, log)
+    assert "Traceback" not in log
+    assert [item.number for item in list_imports(database)] == [1]
+    assert not list(start_server.temporary.iterdir())
 
 
 def test_ac1_4_stopped_during_an_upload(start_server):

@@ -18,9 +18,12 @@ def test_ac6_1_the_order_and_the_contents(ready, check_wire):
     assert "Made with import 1, from part numbers entered by the analyst" in before
 
     assessment = web.workspace.list_results()[0].assessment
-    summary = page.section("summary").text
-    for fact in assessment.facts:
-        assert str(fact) in summary
+    lines = [item.text for item in page.section("summary").all("li")]
+    words = [str(fact) for fact in assessment.facts]
+    assert lines[1:] == [text[0].upper() + text[1:] for text in words[1:]]
+    assert lines[0] == f"Proposed change: {words[0]}"
+    assert lines[2] == "Affected finished goods: FG-1001, FG-1002"
+    assert words[2].startswith("affected")  # as it is sent, and stands in the AI paragraph
     changes = page.section("changes").text
     assert "Change 1: replace WB-4201 with WB-4202 in AS-1100" in changes
     assert "Removed parts: 1 WB-4201" in changes and "Added parts: 1 WB-4202" in changes

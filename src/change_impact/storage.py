@@ -106,6 +106,15 @@ class Document:
 
 
 @dataclass(frozen=True, slots=True)
+class ImportId:
+    """Tells imports apart, also two with the same number because the database was replaced."""
+
+    number: int
+    imported_at: str
+    sha256s: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ImportSummary:
     number: int
     imported_at: datetime
@@ -113,6 +122,7 @@ class ImportSummary:
     bom_file: str
     documents_file: str
     counts: Counts
+    id: ImportId
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +133,8 @@ class ImportData:
     parts: list[Part]
     links: list[BomLink]
     documents: list[Document]
+    id: ImportId | None = None
+    """None only for data that is not from a database."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,10 +177,11 @@ def check_database(path: PathLike) -> bool:
 
 
 @contextmanager
-def _connect(path: PathLike) -> Iterator[sqlite3.Connection]:
+def _connect(path: PathLike, lock_seconds: float | None = None) -> Iterator[sqlite3.Connection]:
     try:
         # The absolute path keeps SQLite from giving names like ":memory:" a special meaning.
-        connection = sqlite3.connect(os.path.abspath(path), isolation_level=None)
+        options = {} if lock_seconds is None else {"timeout": lock_seconds}
+        connection = sqlite3.connect(os.path.abspath(path), isolation_level=None, **options)
         with closing(connection):
             connection.execute("PRAGMA foreign_keys = ON")
             yield connection
@@ -278,19 +291,30 @@ def _save(connection: sqlite3.Connection, files: ValidatedFiles) -> SaveResult:
     return SaveResult(number, already_loaded=False)
 
 
-def list_imports(path: PathLike) -> list[ImportSummary]:
-    """Return all imports, newest first. The first one is current."""
+def list_imports(path: PathLike, lock_seconds: float | None = None) -> list[ImportSummary]:
+    """Return all imports, newest first. The first one is current.
+
+    `lock_seconds` is how long to wait for a database that another program has locked. SQLite counts
+    only the pauses between its tries, so the real time can be about 1.5 times as long.
+    """
     if not check_database(path):
         return []
-    with _connect(path) as connection:
+    with _connect(path, lock_seconds) as connection:
         if not _has_tables(connection):
             return []
         rows = connection.execute(
             "SELECT number, imported_at, parts_file, bom_file, documents_file, "
-            "part_count, link_count, document_count FROM imports ORDER BY number DESC"
+            "part_count, link_count, document_count, parts_sha256, bom_sha256, documents_sha256 "
+            "FROM imports ORDER BY number DESC"
         ).fetchall()
     return [
-        ImportSummary(row[0], datetime.fromisoformat(row[1]), *row[2:5], Counts(*row[5:]))
+        ImportSummary(
+            row[0],
+            datetime.fromisoformat(row[1]),
+            *row[2:5],
+            Counts(*row[5:8]),
+            ImportId(row[0], row[1], row[8:]),
+        )
         for row in rows
     ]
 
@@ -316,6 +340,11 @@ def _read(path: PathLike, find_number: str, parameters: tuple[int, ...]) -> Impo
         if not found or found[0] is None:
             return None
         number = found[0]
+        imported_at, *hashes = connection.execute(
+            "SELECT imported_at, parts_sha256, bom_sha256, documents_sha256 "
+            "FROM imports WHERE number = ?",
+            (number,),
+        ).fetchone()
         parts = [
             Part(*row)
             for row in connection.execute(
@@ -347,4 +376,4 @@ def _read(path: PathLike, find_number: str, parameters: tuple[int, ...]) -> Impo
                 (number,),
             )
         ]
-    return ImportData(number, parts, links, documents)
+    return ImportData(number, parts, links, documents, ImportId(number, imported_at, tuple(hashes)))

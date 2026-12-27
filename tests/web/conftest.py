@@ -91,6 +91,20 @@ def import_sample(tmp_path):
 
 
 @pytest.fixture
+def replace_database():
+    """Delete the database while the server runs, and import other data. It is import 1 again."""
+
+    def run(web):
+        web.database.unlink()
+        name, content = SAMPLE_FILES["parts"]
+        files = SAMPLE_FILES | {"parts": (name, content + b"NEW-1,A,New,component,,released\n")}
+        page = web.browser.submit(web.browser.get("/"), "Import the three files", files=files)
+        assert page.heading == "Import 1 was saved"
+
+    return run
+
+
+@pytest.fixture
 def ready(start_app, import_sample):
     """Return an app with the sample data imported."""
 

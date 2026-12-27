@@ -18,10 +18,14 @@
 <p>It is incomplete: the affected parts and documents are {{ not_known }}</p>
 {% endif %}
 </div>
-<p>Made with import {{ assessment.import_number }}, from {% if assessment.source_name is none %}part numbers entered by the analyst{% else %}the change request <span class="data">{{ assessment.source_name|visible }}</span>, read by an AI{% endif %}.{% if result.usage %} {{ result.usage }}{% endif %}</p>
-{% if newer_import %}
+<p>Made with import {{ assessment.import_number }}, from {% if assessment.source_name is none %}part numbers entered by the analyst{% elif assessment.pasted %}the pasted text of a change request, read by an AI{% else %}the change request <span class="data">{{ assessment.source_name|visible }}</span>, read by an AI{% endif %}.{% if result.usage %} {{ result.usage }}{% endif %}</p>
+{% if other_import %}
 <div class="notice problem">
-<p>This result was made with import {{ assessment.import_number }}, but import {{ newer_import }} is now in use. Do the check again to use the newer data.</p>
+{% if other_import == assessment.import_number %}
+<p>The database was replaced after this result was made, and has another import {{ other_import }}. Do the check again to use the data that is there now.</p>
+{% else %}
+<p>This result was made with import {{ assessment.import_number }}, but import {{ other_import }} is now in use. Do the check again to use the newer data.</p>
+{% endif %}
 </div>
 {% endif %}
 {% if database_problem %}
@@ -64,7 +68,7 @@
 <h2>Summary</h2>
 <ul>
 {% for fact in assessment.facts %}
-<li>{{ "Proposed change: " if fact.kind == "change" and assessment.complete else "" }}{{ fact|fact }}</li>
+<li>{{ fact|summary_line(assessment.complete) }}</li>
 {% endfor %}
 {% if not assessment.complete %}
 <li>The affected parts and documents are {{ not_known }}</li>

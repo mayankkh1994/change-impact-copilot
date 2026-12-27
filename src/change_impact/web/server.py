@@ -16,6 +16,7 @@ from change_impact.model_client import ModelClient
 from change_impact.storage import list_imports
 from change_impact.web.app import create_app, make_anthropic_client
 from change_impact.web.request_checks import SECURITY_HEADERS, RequestChecks
+from change_impact.web.workspace import PAGE_LOCK_SECONDS
 
 HOST = "127.0.0.1"  # there is no login, so no other computer may connect
 GRACE_SECONDS = 2  # for requests that are still running when the server stops
@@ -56,7 +57,8 @@ def serve(
 
     Raise PortError or StorageError if it cannot start.
     """
-    list_imports(database)  # finds a database that cannot be used before the server starts
+    # This finds a database that cannot be used before the server starts.
+    list_imports(database, PAGE_LOCK_SECONDS)
     _log_to_standard_error()
     # Ctrl+Break and a request to terminate must clean up in the same way as Ctrl+C.
     for name in ("SIGTERM", "SIGBREAK"):

@@ -369,7 +369,7 @@ class _Pages:
             return refuse("request-file", "Choose a file, or paste the text of the request.")
         try:
             if file_name is None:
-                text = check_request(pasted.encode(), "The pasted text")
+                text = check_request(pasted.encode(), "The pasted text", pasted=True)
             else:
                 text = check_request(content, f"The change request {escape_text(file_name)}")
         except RequestFileError as error:
@@ -379,7 +379,7 @@ class _Pages:
             return self._start_page(409, pasted=pasted)  # which says what is missing
         return self._go_to_preparation(
             self._workspace.prepare_request(
-                text, file_name or PASTED, file_name is None, current.number
+                text, file_name or PASTED, file_name is None, current.id
             )
         )
 
@@ -393,7 +393,7 @@ class _Pages:
         if current is None:
             raise StorageError(NO_IMPORT)
         return self._go_to_preparation(
-            self._workspace.prepare_again(outcome.preparation, current.number)
+            self._workspace.prepare_again(outcome.preparation, current.id)
         )
 
     async def prepare_paragraph(self, request: Request, reference: str) -> Response:
@@ -411,7 +411,7 @@ class _Pages:
             assessment.complete
             and assessment.ai_summary is None
             and current is not None
-            and current.number == assessment.import_number
+            and current.id == result.import_id
             and self._workspace.has_key()
         )
 
@@ -427,7 +427,7 @@ class _Pages:
             preparation=preparation,
             text=text,
             hidden=hidden,
-            notice=list(list_notice(preparation)),
+            notice=list_notice(preparation),
         )
 
     async def send(self, request: Request, reference: str) -> Response:
@@ -482,15 +482,14 @@ class _Pages:
         except StorageError as error:  # the result itself does not need the database
             current, problem = None, str(error)
         assessment = result.assessment
+        is_current = current is not None and current.id == result.import_id
         return self._show(
             "result.html",
             result=result,
             assessment=assessment,
-            newer_import=current.number
-            if current is not None and current.number != assessment.import_number
-            else None,
+            other_import=None if current is None or is_current else current.number,
             database_problem=problem,
-            is_current=current is not None and current.number == assessment.import_number,
+            is_current=is_current,
             has_key=self._workspace.has_key(),
             parts_page=result.parts.page(1),
             documents_page=result.documents.page(1),

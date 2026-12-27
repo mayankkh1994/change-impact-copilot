@@ -60,6 +60,24 @@ def test_ac4_3_the_sample_requests(ready, read, name):
     assert "read by an AI" in page.text and str(USAGE) in page.text
 
 
+def test_ac6_1_the_source_of_a_request(ready, read):
+    """Pasted text has no file name, but a file can have any name."""
+    web = ready(ECR_001, ECR_001)
+    text = request_text("ECR-001")
+    page = read(web, text)
+    source = "the pasted text of a change request, read by an AI"
+    assert f"Made with import 1, from {source}." in page.text
+    download = web.browser.client.get(page.link("Download the draft")).text
+    assert f"- Source: {source}\n" in download
+
+    files = {"file": ("pasted text", text.encode())}
+    sending = web.browser.submit(web.browser.get("/"), "Show what will be sent", files=files)
+    page = web.browser.submit(sending, "Send")
+    assert "from the change request pasted text, read by an AI." in page.text
+    download = web.browser.client.get(page.link("Download the draft")).text
+    assert "- Source: the change request `pasted text`, read by an AI\n" in download
+
+
 def test_ac6_3_an_unclear_request(ready, read):
     page = read(ready(ECR_002), request_text("ECR-002"))
     assert page.heading == "Draft impact assessment (incomplete)"
