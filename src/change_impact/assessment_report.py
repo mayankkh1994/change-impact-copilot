@@ -37,7 +37,7 @@ _FULL_LISTS = {
     "automotive_parts": "sections 2 and 5 list them all",
     "parts_not_released": "sections 2 and 5 list them all",
     "qualification_documents": "section 6 lists them all",
-    "unused_part_numbers": "the request itself has them all",
+    "unused_part_numbers": "section 2 lists them all",
 }
 
 
@@ -135,6 +135,11 @@ def _describe_changes(assessment: Assessment) -> Iterator[str]:
             word = "Current revision" if label == "Revised" else "Revision"
             for part in parts:
                 yield from _describe_part(part, word)
+    if reading is not None and reading.unused_part_numbers:
+        numbers = reading.unused_part_numbers
+        yield from _heading(f"Named in the request, but in no change: {len(numbers)}", level=3)
+        for number in numbers:
+            yield f"- Part number {code_span(number)}"
 
     yield from _heading("Reason, effectivity and existing stock", level=3)
     if reading is None:
@@ -242,6 +247,8 @@ def _describe_point(point: ReviewPoint) -> Iterator[str]:
                 f"the first {MAX_NAMED} of {len(point.items):,} are {named}; "
                 f"{_FULL_LISTS[point.kind]}"
             )
+        elif point.kind == "unused_part_numbers":
+            named += "; see section 2"
         yield f"- **{point.text}:** {named}"
 
 

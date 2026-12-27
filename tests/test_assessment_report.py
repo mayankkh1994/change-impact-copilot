@@ -228,7 +228,25 @@ def test_ac2_5_an_incomplete_draft(write_request):
 def test_ac2_5_no_change_found(write_request):
     text = write_request(request_text("ECR-003"), answer())
     assert "No change was found in the request." in section(text, 2)
-    assert "in no change, so a change may be overlooked:** `PK-6001`\n" in section(text, 4)
+    assert "in no change, so a change may be overlooked:** `PK-6001`; see section 2\n" in section(
+        text, 4
+    )
+
+
+@pytest.mark.parametrize("count", [1, 10, 11, 14])
+def test_ac2_6_all_unused_part_numbers_are_listed(write_request, sample_import, count):
+    names = [part.part_number for part in sample_import.parts][:count]
+    text = write_request(" ".join(names), answer())
+    assert f"\n### Named in the request, but in no change: {count}\n" in section(text, 2)
+    assert re.findall(r"^- Part number `(.*)`$", section(text, 2), re.MULTILINE) == names
+    [point] = [line for line in section(text, 4).splitlines() if "in no change" in line]
+    assert point.count("`") == 2 * min(count, 10)
+    assert point.endswith("; section 2 lists them all" if count > 10 else "; see section 2")
+
+
+def test_ac2_6_no_list_without_unused_part_numbers(write_request):
+    text = write_request(request_text("ECR-001"), SAMPLE_ANSWERS["ECR-001"])
+    assert "in no change" not in text
 
 
 @pytest.mark.parametrize("name", [None, *SAMPLE_ANSWERS])
@@ -384,7 +402,9 @@ def test_ac6_1_warnings_and_part_numbers_that_look_like_formatting(write, write_
     assert '  - Warning `replacement "A-_b_" is not released: its state is in_work`\n' in text
     value = answer(change("revise", ids[0], named(ids[0])))
     text = write_request(" ".join(ids), value, data=data)
-    assert "in no change, so a change may be overlooked:** `A-_b_`, `a__b__`\n" in text
+    assert (
+        "in no change, so a change may be overlooked:** `A-_b_`, `a__b__`; see section 2\n" in text
+    )
 
 
 def test_ac6_4_invisible_characters(write_request, write, sample_import):
