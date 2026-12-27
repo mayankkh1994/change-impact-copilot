@@ -1,4 +1,4 @@
-"""Command line: parses options, calls the import and impact functions and prints their results."""
+"""Command line: parses options, calls the other modules and prints their results."""
 
 import argparse
 import io
@@ -9,11 +9,16 @@ from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import replace
 
+from change_impact.api_key import ApiKeyError, find_api_key
 from change_impact.impact import Change, find_impact
 from change_impact.impact_report import describe_impact
 from change_impact.importer import import_files
+from change_impact.model_settings import describe_sending
 from change_impact.problems import Problem, escape_text, show_value
-from change_impact.storage import StorageError, list_imports, read_current_import
+from change_impact.request_file import RequestFileError, read_request_file
+from change_impact.request_reader import read_request
+from change_impact.request_report import describe_reading, list_warnings
+from change_impact.storage import ImportData, StorageError, list_imports, read_current_import
 from change_impact.validation import Counts
 
 logger = logging.getLogger(__name__)
@@ -92,7 +97,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="limit the change just before this option to one assembly",
     )
 
-    for command in (import_command, list_command, impact_command):
+    read_command = commands.add_parser(
+        "read",
+        help="read a written change request with an AI model and show its impact",
+        description="Read a written change request with an AI model. Show what it changes, what is "
+        "missing, and its impact on the current import if every change is clear.",
+        allow_abbrev=False,
+    )
+    read_command.add_argument("file", metavar="FILE", help="change request, a UTF-8 text file")
+    read_command.add_argument(
+        "--yes", action="store_true", help="send the text to Anthropic without asking first"
+    )
+    read_command.set_defaults(sending=False)
+
+    for command in (import_command, list_command, impact_command, read_command):
         command.set_defaults(usage_error=command.error)  # shows the usage of this command
         command.add_argument(
             "--db",
@@ -119,12 +137,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_import(args)
         if args.command == "impact":
             return _run_impact(args)
+        if args.command == "read":
+            return _run_read(args)
         return _run_list(args)
-    except (StorageError, OutputError) as error:
+    except (StorageError, RequestFileError, ApiKeyError, OutputError) as error:
         _print_error(str(error))
     except KeyboardInterrupt:
         if args.command == "impact":
             message = "The impact check did not finish. It never changes the imported data."
+        elif args.command == "read":
+            message = (
+                "The text may already have been sent to Anthropic and charged."
+                if args.sending
+                else "Nothing was sent."
+            )
         else:
             # The interrupt may arrive just after the save, so do not claim nothing was saved.
             message = (
@@ -200,13 +226,8 @@ def _run_list(args: argparse.Namespace) -> int:
 
 
 def _run_impact(args: argparse.Namespace) -> int:
-    try:
-        data = read_current_import(args.db)
-    except StorageError as error:
-        logger.info("Impact check failed: %s", type(error).__name__)
-        raise
+    data = _read_data(args.db, "Impact check")
     if data is None:
-        _print_error("There is no import yet. Import data first, with the import command.")
         return 1
     result = find_impact(data, args.changes)
     if result.impact is None:
@@ -219,6 +240,63 @@ def _run_impact(args: argparse.Namespace) -> int:
         print(f"Warning: {warning}", file=sys.stderr)
     _write_output(describe_impact(result.impact))
     return 0
+
+
+def _run_read(args: argparse.Namespace) -> int:
+    text = read_request_file(args.file)
+    data = _read_data(args.db, "Request reading")
+    if data is None:
+        return 1
+    key = find_api_key()
+    # Imported here, because the SDK takes a second to load and the other commands do not need it.
+    from change_impact.anthropic_client import AnthropicClient
+
+    print(describe_sending([text]), file=sys.stderr)
+    if not args.yes:
+        if not can_ask():
+            _print_error(
+                "Nothing was sent, because there is no terminal to ask for your agreement. "
+                "Use --yes to agree without being asked."
+            )
+            return 1
+        if not ask_to_send():
+            print("Nothing was sent.", file=sys.stderr)
+            return 1
+
+    args.sending = True
+    result = read_request(text, data, AnthropicClient(key))
+    if result.usage is not None:
+        print(result.usage, file=sys.stderr)
+    if result.reading is None:
+        _print_error(result.error.message)
+        return 1
+    for warning in list_warnings(result.reading):
+        print(f"Warning: {warning}", file=sys.stderr)
+    _write_output(describe_reading(result.reading))
+    return 0
+
+
+def can_ask() -> bool:
+    """Whether a person can answer a question."""
+    return sys.stdin is not None and sys.stdin.isatty()
+
+
+def ask_to_send() -> bool:
+    """Ask on standard error, because standard output is for results."""
+    print("Send it? Type y or yes to agree: ", end="", file=sys.stderr, flush=True)
+    return sys.stdin.readline().strip() in ("y", "yes")
+
+
+def _read_data(path: str, task: str) -> ImportData | None:
+    """Return the current import, or None after telling the analyst that there is none."""
+    try:
+        data = read_current_import(path)
+    except StorageError as error:
+        logger.info("%s failed: %s", task, type(error).__name__)
+        raise
+    if data is None:
+        _print_error("There is no import yet. Import data first, with the import command.")
+    return data
 
 
 def _print_problems(label: str, problems: Sequence[Problem]) -> None:

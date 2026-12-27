@@ -11,7 +11,7 @@ Do not start until `status.md` records that the spec is approved.
 - [x] T7: The Anthropic client sends only what the spec allows, only to Anthropic, and returns a checked answer with its usage; any test that opens a network connection fails (R5: AC5.4, AC5.5; R7: AC7.4; R10: AC10.1) - verify: `pytest tests/test_anthropic_client.py` without a key
 - [x] T8: Every API failure, stop reason and malformed reply gives its own clear error, and nothing sensitive is logged (R6: AC6.4 to AC6.16; security rules) - verify: `pytest tests/test_anthropic_client.py`
 - [x] T9: The result is written as text, with quotes, line numbers, questions, warnings and impact in the right order, and hostile characters escaped (R1: AC1.2; R2: AC2.4; R4: AC4.2, AC4.4; R7: AC7.5) - verify: `pytest tests/test_request_report.py`
-- [ ] T10: The `read` command finds the key, shows the notice, asks before sending and returns the right exit code; `.env.example` exists (R5: AC5.1 to AC5.3; R6: AC6.2, AC6.3, AC6.17; R8: AC8.2; R9) - verify: `pytest tests/test_read_command.py`
+- [x] T10: The `read` command finds the key, shows the notice, asks before sending and returns the right exit code; `.env.example` exists (R5: AC5.1 to AC5.3; R6: AC6.2, AC6.3, AC6.17; R8: AC8.2; R9) - verify: `pytest tests/test_read_command.py`
 - [ ] T11: The live check script compares all three requests with `sample-data/expected/`, and `pytest` does not run it (R10: AC10.2) - verify: `pytest tests/test_live_check.py`, which runs its comparison with a fake client
 - [ ] T12: The main `README.md` explains the key, the command, what is sent, the cost and the live check (R10: AC10.3) - verify: follow it up to the question before sending, and answer no
 
