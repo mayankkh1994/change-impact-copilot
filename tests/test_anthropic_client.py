@@ -253,6 +253,81 @@ def test_ac6_9_and_ac6_10_no_answer(service, fail, problem, kind, words):
 
 SENT = "may have been sent and charged"
 
+SETTINGS = ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR")
+
+
+@pytest.fixture
+def set_up(monkeypatch, tmp_path, caplog):
+    """Return a function that calls the real client with these settings of the environment.
+
+    None of them gets as far as a connection. The `no_network` fixture checks that.
+    """
+    caplog.set_level(logging.DEBUG)
+    (tmp_path / "empty").mkdir()
+    (tmp_path / "text.pem").write_text("not a certificate")
+
+    def run(name, value, method="read"):
+        for setting in SETTINGS:
+            monkeypatch.delenv(setting, raising=False)
+            monkeypatch.delenv(setting.lower(), raising=False)
+        monkeypatch.setenv(name, value.replace("TMP", str(tmp_path)))
+        with pytest.raises(ModelError) as failed:
+            getattr(AnthropicClient(KEY), method)("synthetic")
+        return failed.value
+
+    return run
+
+
+@pytest.mark.parametrize("method", ["read", "word_summary"])
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("HTTPS_PROXY", "socks5://user:hidden-word@127.0.0.1:9"),
+        ("ALL_PROXY", "socks4://user:hidden-word@127.0.0.1:9"),
+        ("HTTPS_PROXY", "ftp://user:hidden-word@127.0.0.1:9"),
+        ("HTTPS_PROXY", "foo:bar:hidden-word"),
+        ("HTTPS_PROXY", "http://user:hidden-word@127.0.0.1:port"),
+        ("NO_PROXY", "[::1"),
+        ("SSL_CERT_FILE", "TMP/missing.pem"),
+        ("SSL_CERT_FILE", "TMP/text.pem"),
+        ("SSL_CERT_FILE", "TMP/empty"),
+        ("SSL_CERT_DIR", "TMP/missing"),
+        ("SSL_CERT_DIR", "TMP/text.pem"),
+        ("SSL_CERT_DIR", "TMP/empty"),
+    ],
+)
+def test_ac6_19_a_connection_that_cannot_be_set_up(set_up, caplog, name, value, method):
+    error = set_up(name, value, method)
+    assert error.kind == "setup_failed"
+    assert "could not be set up, so nothing was sent" in error.message
+    for setting in SETTINGS:
+        assert setting in error.message
+    assert (error.usage, error.request_id, error.__cause__) == (None, None, None)
+    assert error.__suppress_context__
+    for private in ("hidden-word", "127.0.0.1", "missing"):
+        assert private not in error.message + caplog.text
+
+
+def test_ac6_19_a_folder_with_certificates_is_accepted(monkeypatch, tmp_path, no_network):
+    (tmp_path / "0123abcd.0").write_text("synthetic")
+    monkeypatch.setenv("SSL_CERT_DIR", os.pathsep.join(["", str(tmp_path)]))
+    monkeypatch.setenv("NO_PROXY", "*")
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    with pytest.raises(ModelError) as failed:
+        AnthropicClient(KEY).read("synthetic")
+    assert failed.value.kind == "no_connection"  # it got as far as trying to connect
+    no_network.clear()
+
+
+@pytest.mark.parametrize("place", ["DefaultHttpxClient", "Anthropic"])
+def test_ac6_19_a_programming_error_is_not_hidden(service, read, monkeypatch, place):
+    def fail(**_):
+        raise TypeError("a mistake in the code")
+
+    monkeypatch.setattr(f"change_impact.anthropic_client.anthropic.{place}", fail)
+    with pytest.raises(TypeError, match="a mistake in the code"):
+        read()
+
 
 @pytest.mark.parametrize(
     "problems",
@@ -287,7 +362,8 @@ def test_ac6_10_a_lost_connection_may_have_sent_the_text(fail, problems):
 def test_ac6_9_and_ac6_10_without_a_connection_nothing_was_sent(fail, problems):
     error = fail(*problems)
     assert error.kind == "no_connection"
-    assert "could not be reached" in error.message
+    assert "could not be reached, so nothing was sent" in error.message
+    assert "proxy and certificate settings" in error.message
     assert SENT not in error.message
 
 

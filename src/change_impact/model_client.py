@@ -15,6 +15,7 @@ ErrorKind = Literal[
     "service_problem",
     "timeout",
     "no_connection",
+    "setup_failed",
     "declined",
     "cut_off",
     "unusable",

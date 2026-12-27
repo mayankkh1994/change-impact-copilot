@@ -9,6 +9,7 @@ import email.utils
 import logging
 import math
 import os
+import re
 import secrets
 import threading
 import time
@@ -128,6 +129,13 @@ _SDK_LOGGERS = ("anthropic", "httpx2", "httpcore2")
 _HEADERS_VARIABLE = "ANTHROPIC_CUSTOM_HEADERS"
 _environment_lock = threading.Lock()
 
+_SETUP_FAILED = (
+    f"The connection to Anthropic's service ({API_HOST}) could not be set up, so nothing was sent. "
+    "Check the proxy settings (HTTPS_PROXY, HTTP_PROXY, ALL_PROXY and NO_PROXY; a SOCKS proxy does "
+    "not work) and the certificate settings (SSL_CERT_FILE and SSL_CERT_DIR)."
+)
+_CERTIFICATE_NAME = re.compile(r"[0-9a-fA-F]{8}\.[0-9]+")
+
 # With these causes, no connection was made, so the text did not leave the computer.
 _NOT_CONNECTED = (
     httpx2.ConnectError,
@@ -210,8 +218,9 @@ class AnthropicClient:
         exchange = _Exchange()
         malformed = False
         answer = None
+        connection = self._connect(exchange)  # outside the try: its errors are not about a reply
         try:
-            with _without_pydantic_warnings(), self._connect(exchange) as sdk:
+            with _without_pydantic_warnings(), connection as sdk:
                 message = sdk.messages.parse(
                     model=MODEL,
                     max_tokens=task.max_output_tokens,
@@ -256,11 +265,7 @@ class AnthropicClient:
         take the text to another address, so none is followed. A proxy from the environment is
         still used: it passes on the encrypted connection, and many companies need one.
         """
-        http_client = anthropic.DefaultHttpxClient(
-            follow_redirects=False,
-            event_hooks={"response": [exchange.receive]},
-            **self._transport_options,
-        )
+        http_client = self._open_http_client(exchange)
         with _without_custom_headers():
             return anthropic.Anthropic(
                 api_key=self._api_key,
@@ -271,6 +276,36 @@ class AnthropicClient:
                 middleware=[exchange.attempt],
                 open_telemetry={"traces": False, "propagation": False},
             )
+
+    def _open_http_client(self, exchange: _Exchange) -> httpx2.Client:
+        """Make the HTTP client, which reads the proxy and certificate settings of the environment.
+
+        Only here can a wrong setting raise these errors. They can hold the address of the proxy
+        with its password, so nothing of them is passed on.
+        """
+        try:
+            if not self._transport_options:
+                _check_certificate_folder()
+            return anthropic.DefaultHttpxClient(
+                follow_redirects=False,
+                event_hooks={"response": [exchange.receive]},
+                **self._transport_options,
+            )
+        except (ImportError, OSError, ValueError, httpx2.InvalidURL):
+            raise ModelError("setup_failed", _SETUP_FAILED) from None
+
+
+def _check_certificate_folder() -> None:
+    """Raise OSError if SSL_CERT_DIR is used but has no certificates.
+
+    Python accepts such a folder, and every connection fails later without naming the setting.
+    """
+    folders = os.environ.get("SSL_CERT_DIR")
+    if not folders or os.environ.get("SSL_CERT_FILE"):  # the file is used instead of the folder
+        return
+    names = [name for folder in folders.split(os.pathsep) if folder for name in os.listdir(folder)]
+    if not any(map(_CERTIFICATE_NAME.fullmatch, names)):
+        raise FileNotFoundError
 
 
 def _requested_wait(headers: httpx2.Headers) -> float:
@@ -355,8 +390,9 @@ def _explain(
             )
         case anthropic.APIConnectionError():
             return "no_connection", (
-                f"Anthropic's service ({API_HOST}) could not be reached. Check the network "
-                "connection and try again."
+                f"Anthropic's service ({API_HOST}) could not be reached, so nothing was sent. "
+                "Check the network connection and any proxy and certificate settings, and try "
+                "again."
             )
         case _:
             return "unusable", "The AI's answer is unusable. Please try again."
