@@ -294,6 +294,7 @@ def set_up(monkeypatch, tmp_path, caplog):
         ("SSL_CERT_DIR", "TMP/missing"),
         ("SSL_CERT_DIR", "TMP/text.pem"),
         ("SSL_CERT_DIR", "TMP/empty"),
+        ("SSL_CERT_DIR", os.pathsep.join(["TMP/empty", "TMP/missing", ""])),
     ],
 )
 def test_ac6_19_a_connection_that_cannot_be_set_up(set_up, caplog, name, value, method):
@@ -308,15 +309,66 @@ def test_ac6_19_a_connection_that_cannot_be_set_up(set_up, caplog, name, value, 
         assert private not in error.message + caplog.text
 
 
-def test_ac6_19_a_folder_with_certificates_is_accepted(monkeypatch, tmp_path, no_network):
-    (tmp_path / "0123abcd.0").write_text("synthetic")
-    monkeypatch.setenv("SSL_CERT_DIR", os.pathsep.join(["", str(tmp_path)]))
+# Self-signed for synthetic.invalid. Its key was never saved.
+CERTIFICATE = """\
+-----BEGIN CERTIFICATE-----
+MIIBjjCCATWgAwIBAgIUKf5ojlO7YraLCUm/t1F2RfKk5EEwCgYIKoZIzj0EAwIw
+HDEaMBgGA1UEAwwRc3ludGhldGljLmludmFsaWQwIBcNMjYxMjI3MDQ0ODI2WhgP
+MjEyNjEyMDMwNDQ4MjZaMBwxGjAYBgNVBAMMEXN5bnRoZXRpYy5pbnZhbGlkMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEletv27ImlgrlP4pebfz5XRsgmiMMuuRb
+FyLuTYrWyn3rv6wrFIxeQOCX6RLdDv+F27sEeSiRklsp5iJ4QMYbsaNTMFEwHQYD
+VR0OBBYEFLMIRG8JcXEF4HxGItcRD+m9F08tMB8GA1UdIwQYMBaAFLMIRG8JcXEF
+4HxGItcRD+m9F08tMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDRwAwRAIg
+HwoeNgyscN/pPi8aMwNtHh4hEJIDpmcNiyf91QHdf2ACIBON78FQ8tpPgFZgOsIE
+9zkQpMklg3y/05BtY2Kj3h6O
+-----END CERTIFICATE-----
+"""
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"SSL_CERT_DIR": ["good"]},
+        {"SSL_CERT_DIR": ["", "good"]},
+        {"SSL_CERT_DIR": ["good", "missing"]},
+        {"SSL_CERT_DIR": ["missing", "good"]},
+        {"SSL_CERT_DIR": ["empty", "good.pem", "good"]},
+        {"SSL_CERT_DIR": ["missing"], "SSL_CERT_FILE": ["good.pem"]},  # the file is used
+    ],
+)
+def test_ac6_19_usable_certificate_settings_are_accepted(
+    monkeypatch, tmp_path, no_network, settings
+):
+    (tmp_path / "good").mkdir()
+    (tmp_path / "good" / "0123abcd.0").write_text(CERTIFICATE)
+    (tmp_path / "good.pem").write_text(CERTIFICATE)
+    (tmp_path / "empty").mkdir()
     monkeypatch.setenv("NO_PROXY", "*")
     monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    for name, paths in settings.items():
+        value = os.pathsep.join(str(tmp_path / path) if path else "" for path in paths)
+        monkeypatch.setenv(name, value)
     with pytest.raises(ModelError) as failed:
         AnthropicClient(KEY).read("synthetic")
     assert failed.value.kind == "no_connection"  # it got as far as trying to connect
+    assert no_network
     no_network.clear()
+
+
+@pytest.mark.parametrize(
+    "problem", [UnicodeError("label empty"), UnicodeEncodeError("idna", "a..b", 2, 3, "empty")]
+)
+def test_ac6_19_a_malformed_proxy_name(fail, problem):
+    """What Python raises for a name such as "proxy..test", before it looks it up."""
+    error = fail(problem)
+    assert error.kind == "setup_failed"
+    assert "nothing was sent" in error.message
+    assert "HTTPS_PROXY" in error.message
+    assert SENT in fail(status(500), problem).message  # the first attempt may have sent it
+
+
+def test_ac6_10_an_error_in_what_was_received_is_not_about_the_proxy(fail):
+    assert SENT in fail(UnicodeDecodeError("ascii", b"\xff", 0, 1, "synthetic")).message
 
 
 @pytest.mark.parametrize("place", ["DefaultHttpxClient", "Anthropic"])
@@ -363,7 +415,7 @@ def test_ac6_9_and_ac6_10_without_a_connection_nothing_was_sent(fail, problems):
     error = fail(*problems)
     assert error.kind == "no_connection"
     assert "could not be reached, so nothing was sent" in error.message
-    assert "proxy and certificate settings" in error.message
+    assert "proxy and certificate settings (such as HTTPS_PROXY" in error.message
     assert SENT not in error.message
 
 
