@@ -169,6 +169,71 @@ Good to know:
 python scripts/demo_web.py
 ```
 
+## Checks on GitHub
+
+GitHub runs these checks on every pull request to `main`, again after each new commit there, and on every push to `main`. They are in `.github/workflows/checks.yml`:
+
+| Check | Finds | Runs on |
+|---|---|---|
+| `pytest` | Broken behaviour | Windows with Python 3.13, and Linux with Python 3.12 |
+| `ruff check` | Mistakes in the code | Linux with Python 3.13 |
+| `ruff format --check` | Wrongly formatted code | Linux with Python 3.13 |
+| `pip-audit` | Packages with a known vulnerability | Linux with Python 3.13 |
+| `gitleaks` | Secrets, also in earlier commits | Linux |
+
+Three things they do not do:
+
+- **A failed check does not block a merge by itself.** Look at the result before you merge.
+- They leave out the performance tests (`tests/test_performance.py`), because the time limits are for one known computer. **Run these on your computer before each merge**, as shown below.
+- They never call the Claude API. The live check (`scripts/live_check.py`) is only for your computer.
+
+### Run the same checks on Windows
+
+You need Python 3.13, and an environment as in step 1 of "Use it": create and activate `.venv`, but do not install yet. These commands install the exact versions that GitHub uses:
+
+```powershell
+python -m pip install --constraint requirements-dev.txt pip
+python -m pip install --no-deps -r requirements-dev.txt
+python -m pip install --no-index --no-build-isolation --check-build-dependencies -e ".[dev]"
+```
+
+The last one fails if a package is missing from the list, or differs from `pyproject.toml`. Then run the checks:
+
+```powershell
+python -m pytest --ignore=tests/test_performance.py
+python -m ruff check .
+python -m ruff format --check .
+python -m pip_audit --strict --no-deps --disable-pip -r requirements-dev.txt
+```
+
+The performance tests, which also show their times:
+
+```powershell
+python -m pytest tests/test_performance.py -s
+```
+
+`gitleaks` is not a Python package. Download `gitleaks_8.30.1_windows_x64.zip` from its [official release](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1). Compare the result of `Get-FileHash gitleaks_8.30.1_windows_x64.zip` with the line for this file in `gitleaks_8.30.1_checksums.txt` on the same page. Unpack it outside this folder, and write the path of your `gitleaks.exe` in this command:
+
+```powershell
+& "C:\path\to\gitleaks.exe" git --log-opts="--diff-merges=first-parent HEAD" --redact --verbose --no-banner
+```
+
+It scans only what is committed.
+
+### Change a dependency
+
+`requirements-dev.txt` lists every package with its exact version, also those that our packages need themselves.
+
+1. Change the version in `pyproject.toml`, unless only another package needs it.
+2. See what the new version needs, here for version 1.2.3 of a package: `python -m pip install --dry-run --ignore-installed "package==1.2.3"`. The last line, "Would install", names every package with its version.
+3. Change these lines in `requirements-dev.txt`. Add new packages, and remove those that nothing needs any more. Keep a version that is already listed if it still fits.
+4. Run the three installation commands above. If the last one names a missing or different package, correct the list and repeat them. Then run the checks.
+
+### If a security check fails
+
+- **`pip-audit` fails although nothing was changed:** a vulnerability in a listed package became known. Update that package, as described above. If it failed because it could not reach its data source, run it again.
+- **`gitleaks` finds a secret:** revoke it first, where it was issued, and create a new one. Deleting it from the files is not enough, because it stays in the history. The check also stays red until the history is cleaned or the owner approves an exception.
+
 ## How a feature gets built
 
 1. Describe the feature in `features/NNN-name/request.md`.
