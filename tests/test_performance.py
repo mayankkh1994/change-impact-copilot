@@ -1,4 +1,7 @@
-"""Time limits on data at the size limits (001 AC8.1, 002 R9). Run with -s to see the times."""
+"""Time limits on data at the size limits (001 AC8.1, 002 R9, 004 AC5.4).
+
+Run with -s to see the times.
+"""
 
 import re
 import subprocess
@@ -109,6 +112,26 @@ def test_002_ac9_2_twenty_replacements(full_size_import, tmp_path):
     assert "Changes: 20\n" in result.out
     assert count >= 50_000
     assert result.seconds < 30
+
+
+def test_004_ac5_4_a_large_assessment(full_size_import, tmp_path):
+    options = ("--revise", f"{LOWEST}-00000", "--db", full_size_import.database)
+    saved = tmp_path / "draft.md"
+    result = run_timed(
+        "Large assessment (004 AC5.4)",
+        tmp_path / "out.txt",
+        *("assess", *options, "--output", saved),
+    )
+    text = saved.read_text(encoding="utf-8")
+    impact = run_timed("The same impact", tmp_path / "impact.txt", "impact", *options).out
+    affected = re.findall(r"^  (P-\S+), revision .*\n    Path: ", impact, re.MULTILINE)
+    documents = re.findall(r"^  (DOC-\S+), revision ", impact, re.MULTILINE)
+    assert len(affected) >= 50_000
+    assert re.findall(r"^- Part `(.*?)`", text, re.MULTILINE) == [f"{LOWEST}-00000", *affected]
+    assert re.findall(r"^- Document `(.*?)`", text, re.MULTILINE) == documents
+    assert text.endswith("\nEnd of the draft assessment\n")
+    print(f"{len(affected)} affected parts, {len(documents)} documents, {len(text)} characters")
+    assert result.seconds < 15
 
 
 def test_002_ac9_3_huge_number_of_paths(run_import, make_files, tmp_path):
