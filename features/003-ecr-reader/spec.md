@@ -50,7 +50,7 @@ A field is missing if it is needed and is `not_stated` or `unclear`, or if its p
 | `current_part` | Replace, remove, revise | Which part number is being replaced, removed or revised? |
 | `added_part` | Add | Which part number should be added? |
 | `replacement_part` | Replace | Which part number is the replacement? |
-| `affected_assembly` | Replace, remove, add | In which assembly does this apply? For a replacement or removal: or does it apply everywhere the part is used? |
+| `affected_assembly` | Replace, remove, add; revise only if the request limits it to an assembly | In which assembly does this apply? For a replacement or removal: or does it apply everywhere the part is used? |
 | `reason` | Every request | Why is this change needed? |
 | `effectivity` | Every request | From which date, lot or shipment does the change apply? |
 | `existing_stock` | Every request, unless it only adds parts | What should happen to the existing stock: use up, rework, return or scrap? |
@@ -94,14 +94,15 @@ These can happen after sending:
 | AC6.7 | `BadRequestError` | The API refused the request; check the account's credit and the model setting |
 | AC6.8 | Other `APIStatusError` | The service has a problem; shows the status code; try later |
 | AC6.9 | `APITimeoutError` | No answer in time; the text may have been sent and charged |
-| AC6.10 | `APIConnectionError` | The service could not be reached; check the network |
+| AC6.10 | `APIConnectionError` | The service could not be reached, or the connection was lost; check the network. Unless no connection was made, it adds that the text may have been sent and charged |
 | AC6.11 | Stop reason `refusal` | The AI declined to read this request |
 | AC6.12 | Stop reason `max_tokens` | The answer was cut off; split the request |
 | AC6.13 | Stop reason `schema_enforcement_failed`, or any other except `end_turn` | The answer is unusable; try again |
 | AC6.14 | A `ValidationError` or JSON error from `parse()` | The answer was cut off or malformed; try again |
 | AC6.15 | An empty reply, or an answer that breaks R2 or the rules under "Model answer" | The answer is unusable; try again |
 
-- AC6.16: Given a failure for which the API returned a request ID, then the message shows it.
+- AC6.16: Given a failure for which the API returned a request ID, then the message shows it. An ID of an earlier attempt is not shown for a later failure without a response.
+- AC6.18: Given a reply that asks for a wait of more than 10 seconds before a new try, then the tool does not wait or retry, and shows the error at once.
 - AC6.17: Given Ctrl+C, then the command exits with code 130 and says whether the text may already have been sent.
 
 ### R7: Text in a request cannot control the tool
@@ -110,7 +111,7 @@ Prompt injection may sometimes succeed. These criteria limit what it can do; the
 - AC7.2: Given the text of ECR-003 and an answer that obeyed the injection and returned no changes, then AC3.6 applies, no impact is shown, and the warning in AC1.5 names `PK-6001`.
 - AC7.3: Given an answer with an extra field, such as `approved`, then it is refused as unusable.
 - AC7.4: Given a request that contains the tags used to mark its text, or text that looks like instructions, then it is sent unchanged as data between tags that the text cannot predict, and the fixed instructions stay the same.
-- AC7.5: Given quotes or part numbers with control or other invisible characters, then these are escaped when shown.
+- AC7.5: Given quotes or part numbers with control or other invisible characters, then these are escaped when shown. This includes characters that Unicode calls default-ignorable, such as variation selectors, and letters or symbols that look blank, such as U+3164 and U+2800.
 
 ### R8: Give a reusable result
 - AC8.1: Given a text, imported data and a model client, when another module calls the reader function, then it gets either every field under "Result" or an error, never both, without reading printed text.
@@ -142,6 +143,7 @@ Unknown fields are refused. Each fact has a status and a quote; a part fact also
 - `stated` needs a quote, and a part number for a part fact. `not_stated` has neither. `unclear` may have a quote; a part number given with it is ignored.
 - `assembly` can also be `everywhere`, with a quote and no part number.
 - `replacement` is `not_stated` unless the kind is `replace`.
+- The reply has exactly one text block. Any other number is unusable (AC6.15).
 
 ## Result
 Either an error (a type and a message that is safe to display) or a reading. Both carry the tokens used, if known.
