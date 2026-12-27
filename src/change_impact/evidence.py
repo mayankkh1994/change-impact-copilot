@@ -27,6 +27,12 @@ class Quote:
         """The full quote on one line, safe to display."""
         return f'"{escape_text(_GAP.sub(" ", self.text))}"'
 
+    @property
+    def lines(self) -> str:
+        if self.first_line == self.last_line:
+            return f"line {self.first_line}"
+        return f"lines {self.first_line} to {self.last_line}"
+
 
 class RequestText:
     """The original text, arranged so that quotes and part numbers are found quickly."""

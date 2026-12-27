@@ -109,7 +109,4 @@ def _describe_fact(fact: Fact) -> str:
 
 
 def _show(quote: Quote) -> str:
-    lines = f"line {quote.first_line}"
-    if quote.last_line != quote.first_line:
-        lines = f"lines {quote.first_line} to {quote.last_line}"
-    return f"{quote} ({lines})"
+    return f"{quote} ({quote.lines})"

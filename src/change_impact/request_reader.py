@@ -160,7 +160,10 @@ def _build_reading(
             change = None if error.change_number is None else changes[error.change_number - 1]
             field = "change" if error.field is None else _field_of(change, error.field)
             questions.append(_ask(field, "refused", change, changes, message=error.message))
-    questions += _ask_about_request(answer, changes)
+    only_adds = bool(changes) and all(change.kind == "add" for change in changes)
+    questions += ask_about_request(
+        answer.reason, answer.effectivity, answer.existing_stock, only_adds
+    )
 
     named = {
         fact.part_number
@@ -245,14 +248,14 @@ def _ask_about_changes(changes: list[RequestChange], known: Set[str]) -> Iterato
                 yield _ask(_field_of(change, name), cause, change, changes, fact=fact)
 
 
-def _ask_about_request(
-    answer: CheckedAnswer, changes: list[RequestChange]
+def ask_about_request(
+    reason: Fact, effectivity: Fact, existing_stock: Fact, only_adds: bool
 ) -> Iterator[OpenQuestion]:
-    only_adds = bool(changes) and all(change.kind == "add" for change in changes)
+    """Ask for what is missing about the whole change. Only adding parts needs no stock answer."""
     for field, fact in (
-        ("reason", answer.reason),
-        ("effectivity", answer.effectivity),
-        ("existing_stock", answer.existing_stock),
+        ("reason", reason),
+        ("effectivity", effectivity),
+        ("existing_stock", existing_stock),
     ):
         if fact.status != "stated" and not (field == "existing_stock" and only_adds):
             yield _ask(field, fact.status, fact=fact)
