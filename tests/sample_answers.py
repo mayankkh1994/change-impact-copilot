@@ -11,7 +11,7 @@ USAGE = Usage(2500, 2000)
 
 
 def request_text(name):
-    return (SAMPLE_DATA / "change-requests" / f"{name}.md").read_text("utf-8")
+    return (SAMPLE_DATA / "change-requests" / f"{name}.md").read_bytes().decode()
 
 
 def named(part_number, quote=None):
