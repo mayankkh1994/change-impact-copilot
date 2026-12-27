@@ -38,6 +38,7 @@ The fixed summary is always there. The AI paragraph is added below it and never 
 - AC2.1: Given a written request, then the reason, effectivity and stock instruction are shown as quotes with their line numbers, and each change also with its quote. The document says that an AI read the request and that the analyst must compare the changes with the quotes.
 - AC2.2: Given a change entered as part numbers, then the document says that the reason, effectivity and stock instruction were not given, and lists their questions from feature 003. The stock question is left out if the changes only add parts.
 - AC2.3: Given a change without an assembly, then the document says that it applies everywhere the part is used.
+- AC2.6: Given imported part numbers in the request that are in no change, then section 2 lists all of them.
 - AC2.4: Given a reading with open questions, then every question is listed, with the engine's message if there is one.
 - AC2.5: Given a reading without an impact, such as the ECR-002 sample answer, then a document is still written. Its title says that it is incomplete, it lists the questions and the facts that were found, and it says that the affected parts and documents are not known yet. It shows no count of them, not even zero.
 
@@ -84,7 +85,7 @@ The points come from the fixed rules below. Each point that applies is shown wit
 - AC7.3: Given a request that is sent, then it contains only the fixed instructions, the answer format, the settings and those facts. It contains no description, title, revision, path, file name, quote or other text from the change request, and no tools.
 - AC7.4: Given `--ai-summary` and a result without an impact, then nothing is sent for the summary, a note says why, and the document of AC2.5 is written.
 - AC7.5: Given that I refuse to send the facts, then nothing is sent for the summary and the assessment is delivered without the paragraph, with exit code 0.
-- AC7.6: Given any failure of the call (AC6.4 to AC6.15 of feature 003) or of R8, then the assessment is delivered without the paragraph, with exit code 0. A warning on standard error gives the reason and says that the assessment is complete without it. There is no second call beyond the retry of the SDK.
+- AC7.6: Given any failure of the call (AC6.4 to AC6.15 of feature 003) or of R8, then the assessment is delivered without the paragraph, with exit code 0. A warning on standard error gives the reason and says that the assessment is complete without it. There is no second call beyond the retry of the SDK. A connection that cannot be set up, for example because of a wrong proxy or certificate setting, is such a failure.
 - AC7.7: Given `--request` and `--ai-summary`, then the two calls have separate notices and questions, each just before its call.
 - AC7.8: Given an answer from the API, usable or not, then the tokens and estimated cost are shown whenever the API reported them.
 
@@ -101,7 +102,7 @@ The whole text is discarded if any of these rules is broken. Code never repairs 
 - AC8.7: Given a text that passes, then the document says next to it that an AI worded it, that code checked the facts but not the meaning of the words around them, and that the statements above it count if they differ.
 
 ### R9: Save it as a file
-- AC9.1: Given `--output <file>`, then the document is saved there as UTF-8 without a byte order mark, with `\n` line ends, and the command prints the path. Without it, the document goes to standard output.
+- AC9.1: Given `--output <file>`, then the document is saved there as UTF-8 without a byte order mark, with `\n` line ends, and the command prints the path. Without it, the document goes to standard output; if that is not a terminal, it has the same encoding and line ends as the file.
 - AC9.2: Given an output path that already exists, as a file, folder or anything else, then the command exits with code 1, says to choose another name, and changes nothing. It never overwrites, because the file may hold the analyst's edits. This also holds if the file appears during the run.
 - AC9.3: Given an output path in a folder that does not exist, or a reserved Windows name such as `NUL`, then the command exits with code 1 with a clear message. Reserved names are refused on every system, so that a file name works the same everywhere.
 - AC9.4: Given AC9.2 or AC9.3, then the problem is found before anything is sent, except for a file that appears during the run.
