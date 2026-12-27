@@ -93,7 +93,7 @@ These can happen after sending:
 | AC6.6 | `RateLimitError` | The limit was reached; wait and try again |
 | AC6.7 | `BadRequestError` | The API refused the request; check the account's credit and the model setting |
 | AC6.8 | Other `APIStatusError` | The service has a problem; shows the status code; try later |
-| AC6.9 | `APITimeoutError` | No answer in time; the text may have been sent and charged |
+| AC6.9 | `APITimeoutError` | No answer in time; the text may have been sent and charged. If no connection was made, the message of AC6.10 is shown instead |
 | AC6.10 | `APIConnectionError` | The service could not be reached, or the connection was lost; check the network. Unless no connection was made, it adds that the text may have been sent and charged |
 | AC6.11 | Stop reason `refusal` | The AI declined to read this request |
 | AC6.12 | Stop reason `max_tokens` | The answer was cut off; split the request |
