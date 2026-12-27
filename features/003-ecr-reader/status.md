@@ -1,7 +1,7 @@
-Stage: FIXING
+Stage: REVIEW
 Spec approved: yes, 2026-12-27, by the orchestrator under the owner's "Merges only" choice
 Branch: feature/003-ecr-reader
-Review round: 1
+Review round: 2
 
 Log:
 - 2026-12-27 SPEC: feature started, request sent to requirement-analyst; owner approves merges only (see docs/product-brief.md)
@@ -13,3 +13,4 @@ Log:
 - 2026-12-27 REVIEW: crash fixed (42 clean runs by the implementer) and all 542 tests, ruff, pip-audit and gitleaks pass in the orchestrator's own run at 6786c45; review round 1 started
 - 2026-12-27 FIXING: review round 1 CHANGES_REQUIRED: 2 MAJOR (silent wait for the time in retry-after, some invisible characters not escaped), both reproduced by the orchestrator, and 5 MINOR; see review/round-1.md. All seven are fixed, as the owner preferred for earlier features
 - 2026-12-27 FIXING: orchestrator clarified the spec for this: R3 table (limited revision), AC6.10, AC6.16, AC7.5, one text block, and new AC6.18
+- 2026-12-27 REVIEW: all seven findings fixed; the orchestrator changed the wording of one question itself (a limited revision now also offers "everywhere"); review round 2 started

@@ -268,7 +268,7 @@ def _ask(
 ) -> OpenQuestion:
     """Write a question from the fixed templates. Only a quote or a part number is added."""
     question = _QUESTIONS[field]
-    if field == "affected_assembly" and change.kind in ("add", "revise"):
+    if field == "affected_assembly" and change.kind == "add":
         question = _SHORT_ASSEMBLY_QUESTION
     if cause == "unknown_part":
         named = escape_text(fact.part_number)

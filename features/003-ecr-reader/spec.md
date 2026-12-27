@@ -50,7 +50,7 @@ A field is missing if it is needed and is `not_stated` or `unclear`, or if its p
 | `current_part` | Replace, remove, revise | Which part number is being replaced, removed or revised? |
 | `added_part` | Add | Which part number should be added? |
 | `replacement_part` | Replace | Which part number is the replacement? |
-| `affected_assembly` | Replace, remove, add; revise only if the request limits it to an assembly | In which assembly does this apply? For a replacement or removal: or does it apply everywhere the part is used? |
+| `affected_assembly` | Replace, remove, add; revise only if the request limits it to an assembly | In which assembly does this apply? Except for an added part: or does it apply everywhere the part is used? |
 | `reason` | Every request | Why is this change needed? |
 | `effectivity` | Every request | From which date, lot or shipment does the change apply? |
 | `existing_stock` | Every request, unless it only adds parts | What should happen to the existing stock: use up, rework, return or scrap? |

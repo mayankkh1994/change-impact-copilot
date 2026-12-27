@@ -133,7 +133,8 @@ def test_r3_a_revision_that_is_limited_to_an_assembly(sample_import):
     reading = read_revision(unclear("only in some products"))
     assert summary(reading) == [("affected_assembly", 1, "unclear")]
     assert reading.open_questions[0].question == (
-        'The request says "only in some products". In which assembly does this apply?'
+        'The request says "only in some products". In which assembly does this apply, or does it '
+        "apply everywhere the part is used?"
     )
     assert reading.impact is None
     assert read_revision(unclear()).missing_information == ["affected_assembly"]
