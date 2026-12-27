@@ -9,7 +9,7 @@ import logging
 import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from change_impact.formats import DOCUMENT_TYPES, PART_TYPES
@@ -111,6 +111,8 @@ class Assessment:
     review_points: tuple[ReviewPoint, ...]
     ai_summary: str | None = None
     """Checked AI wording with the marks of the facts, such as `[F1]`, still in it."""
+    pasted: bool = False
+    """Whether the request was pasted. Its `source_name` is then not the name of a file."""
 
 
 def assess_impact(impact: Impact) -> Assessment:
@@ -121,11 +123,12 @@ def assess_impact(impact: Impact) -> Assessment:
     return _build(impact.import_number, None, impact, None, tuple(questions))
 
 
-def assess_reading(reading: Reading, source_name: str) -> Assessment:
+def assess_reading(reading: Reading, source_name: str, pasted: bool = False) -> Assessment:
     """Return the assessment of a written request, also if its impact is not known."""
     base_name = re.split(r"[\\/]", source_name)[-1]
     questions = tuple(reading.open_questions)
-    return _build(reading.import_number, base_name, reading.impact, reading, questions)
+    assessment = _build(reading.import_number, base_name, reading.impact, reading, questions)
+    return replace(assessment, pasted=pasted)
 
 
 def count_types(types: Iterable[str]) -> list[tuple[str, int]]:

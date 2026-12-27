@@ -45,6 +45,7 @@ def test_ac7_1_and_ac11_2_a_paragraph(assessment, sample_import, capsys, caplog)
 
 def test_ac7_2_the_notice(assessment):
     notice = describe_sending_summary(assessment)
+    assert "paragraph for the summary:\n  F1: " in notice  # the list follows in the command
     for line in FACTS.splitlines():
         assert f"\n  {line}\n" in notice
     for words in (

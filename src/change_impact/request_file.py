@@ -29,10 +29,11 @@ def read_request_file(path: PathLike) -> str:
     return check_request(content, subject)
 
 
-def check_request(content: bytes, subject: str) -> str:
+def check_request(content: bytes, subject: str, pasted: bool = False) -> str:
     """Return the text of a change request, or raise RequestFileError.
 
-    `subject` starts the message, and must be safe to display.
+    `subject` starts the message, and must be safe to display. The text is from a file, unless it
+    was pasted.
     """
     if len(content) > MAX_REQUEST_BYTES:
         raise RequestFileError(
@@ -43,6 +44,11 @@ def check_request(content: bytes, subject: str) -> str:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = None
+    if pasted and text is not None and "\0" in text:
+        raise RequestFileError(
+            f"{subject} has a NUL character, which is not text. Copy the text again from the "
+            "document, or type the part around it yourself."
+        )
     if text is None or "\0" in text:
         raise RequestFileError(
             f"{subject} is not a UTF-8 text file; save it as plain text in UTF-8."
