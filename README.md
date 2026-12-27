@@ -130,6 +130,45 @@ If you refuse, or if the call fails, you still get the complete assessment witho
 
 The assessment is a draft and not a decision. It does not judge technical risk, and it does not look at parts below a changed part.
 
+## Use the web page
+
+The web page does the same as the commands, in a browser: import the data, describe a change, look at the result, and download the draft assessment.
+
+**1. Start it** in the folder of this README, after the installation above:
+
+```
+python -m change_impact serve
+```
+
+Open the address it prints, normally `http://127.0.0.1:8000`. If another program uses that port, choose one with `--port 8001`, or a free one with `--port 0`. The page uses `change_impact.db` in the current folder, as the commands do; `--db` chooses another file.
+
+**2. Import the product data.** Choose `parts.csv`, `bom.csv` and `documents.csv` from `sample-data/`, then "Import the three files". If you already did the import above, go on with the next step.
+
+**3. Check a change by part numbers.** This needs no key and sends nothing. For ECR-001, choose "Replace", enter `WB-4201`, `WB-4202` and the assembly `AS-1100`, then "Find what is affected". The result has 3 affected parts and 8 documents. "Download the draft" gives the same file as `assess`.
+
+**4. Or give a written request.** An AI reads it, so this needs the key described in "Read a written change request" and has the same costs. Choose `ECR-001.md` from `sample-data/change-requests/`, or paste its text. Use synthetic data only.
+
+| | |
+|---|---|
+| When something is sent | Only when you choose "Send" on the page "Check what will be sent". It shows the complete text first |
+| Written request | The complete text goes to Anthropic. The product data does not |
+| "Add a paragraph worded by AI" | Optional. The facts of the summary go to Anthropic. They contain part numbers |
+| Everything else | Stays on this computer |
+
+**5. Stop it** with Ctrl+C in the terminal.
+
+Good to know:
+
+- **Results are lost when the server stops**, and only the 10 newest are kept until then. Download what you need. Imports stay in the database.
+- Only this computer can open the page. It has no login, so **anyone who uses this computer at the same time can open it**, see the results, and send texts with your key. Do not run it on a shared computer.
+- If the server is ended by force instead of with Ctrl+C, uploaded files can stay in the temporary folder of your system, in a folder named `change-impact-...`.
+
+**Try it without a key.** The demo runs the real page with hand-written answers for the three sample requests, and sends nothing. It uses a new temporary database, so import the sample files first:
+
+```
+python scripts/demo_web.py
+```
+
 ## How a feature gets built
 
 1. Describe the feature in `features/NNN-name/request.md`.
