@@ -277,12 +277,23 @@ def test_ac6_10_a_lost_connection_may_have_sent_the_text(fail, problems):
         [httpx2.ConnectError("x")],
         [httpx2.ProxyError("x")],
         [httpx2.ConnectTimeout("x"), httpx2.ConnectError("x")],
+        [httpx2.ConnectTimeout("x")],
+        [httpx2.PoolTimeout("x")],
+        [httpx2.ConnectError("x"), httpx2.ConnectTimeout("x")],
     ],
 )
-def test_ac6_10_without_a_connection_nothing_was_sent(fail, problems):
+def test_ac6_9_and_ac6_10_without_a_connection_nothing_was_sent(fail, problems):
     error = fail(*problems)
+    assert error.kind == "no_connection"
     assert "could not be reached" in error.message
     assert SENT not in error.message
+
+
+@pytest.mark.parametrize("earlier", [httpx2.ReadTimeout("x"), status(500)])
+def test_ac6_9_a_timeout_after_the_text_may_have_been_sent(fail, earlier):
+    error = fail(earlier, httpx2.ConnectTimeout("x"))
+    assert error.kind == "timeout"
+    assert SENT in error.message
 
 
 @pytest.mark.parametrize("problem", [httpx2.ReadTimeout("x"), httpx2.ConnectError("x")])

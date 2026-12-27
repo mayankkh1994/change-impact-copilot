@@ -293,7 +293,7 @@ def _explain(error: anthropic.AnthropicError, may_be_sent: bool) -> tuple[ErrorK
             return "service_problem", (
                 f"Anthropic's service has a problem (status {error.status_code}). Try again later."
             )
-        case anthropic.APITimeoutError():
+        case anthropic.APITimeoutError() if may_be_sent:
             return "timeout", (
                 "There was no answer in time. The text may have been sent and charged. "
                 "Try again later."
