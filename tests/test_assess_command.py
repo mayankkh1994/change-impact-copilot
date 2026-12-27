@@ -1,5 +1,6 @@
 """The assess command (AC1.6, AC1.7, R7, R9, R10), without the network."""
 
+import io
 import json
 import logging
 import os
@@ -159,6 +160,19 @@ def test_ac9_1_redirected_output_has_the_bytes_of_the_file(run_process):
     assert failed.stdout == printed.stdout
 
 
+def test_output_to_a_terminal_keeps_its_encoding(run_process, run, monkeypatch):
+    class Window(io.TextIOWrapper):
+        def isatty(self):
+            return True
+
+    window = Window(io.BytesIO(), encoding="cp1252", newline="\r\n")
+    monkeypatch.setattr("sys.stdout", window)
+    assert run("assess", "--revise", "LOW").code == 0
+    shown = window.buffer.getvalue()
+    assert "`Sensor 125\u00b0C 10\u00b5F 4\\u03a9 \\u4e2d`\r\n".encode("cp1252") in shown
+    assert shown.count(b"\n") == shown.count(b"\r\n")
+
+
 def test_ac11_3_the_output_of_other_commands_stays_as_it_was(run_process):
     printed = run_process("impact", "--revise", "LOW").stdout
     assert "Sensor 125\u00b0C 10\u00b5F 4\\u03a9".encode("cp1252") in printed
@@ -171,6 +185,10 @@ def test_ac11_3_the_output_of_other_commands_stays_as_it_was(run_process):
         ("HTTPS_PROXY", "socks5://user:hidden-word@127.0.0.1:9"),
         ("HTTPS_PROXY", "ftp://user:hidden-word@127.0.0.1:9"),
         ("SSL_CERT_FILE", "missing.pem"),
+        # These names fail before they are looked up, so no network is used.
+        ("HTTPS_PROXY", "http://user:hidden-word@proxy..invalid:9"),
+        ("HTTPS_PROXY", "http://user:hidden-word@.proxy.invalid:9"),
+        ("HTTPS_PROXY", f"http://user:hidden-word@{'x' * 64}.invalid:9"),
     ],
 )
 def test_ac7_6_a_connection_that_cannot_be_set_up(run_process, name, value):
@@ -190,6 +208,8 @@ def test_ac7_6_a_connection_that_cannot_be_set_up(run_process, name, value):
         assert (result.returncode, result.stdout) == (1, b"")
         error = result.stderr.decode().splitlines()[-1]
         assert error.startswith("Error: The connection to Anthropic's service")
+        assert "could not be set up, so nothing was sent" in error
+        assert "HTTPS_PROXY" in error
         assert "hidden-word" not in result.stderr.decode()
 
 
