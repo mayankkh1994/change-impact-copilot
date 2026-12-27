@@ -2,20 +2,20 @@
 
 Do not start until `status.md` records that the spec is approved and features 003 and 004 are finished. Test files for this feature are in `tests/web/`.
 
-- [ ] T1: The app answers with a start page and error pages in one layout, refuses requests from other hosts and origins, and sends the response headers; tests may use only the loopback address (R1: AC1.5; R11; R13: AC13.1, AC13.4; R15: AC15.1) - verify: `pytest tests/web/test_request_checks.py tests/web/test_errors.py`
-- [ ] T2: `serve` starts the app from a normal installation, reports a port in use, and stops cleanly (R1: AC1.1 to AC1.4) - verify: `pytest tests/web/test_serve_command.py`, which requests a page over real HTTP; then `pip install .` in a new environment and open the start page with its style
-- [ ] T3: Body limits hold while the body arrives, and bad forms are refused (R12: AC12.1, AC12.3) - verify: `pytest tests/web/test_body_limits.py`
-- [ ] T4: Jobs run in the background with a queue, a working page and a list on the start page; a failed job does not stop the others (R10: AC10.1 to AC10.3, AC10.6; R13: AC13.2) - verify: `pytest tests/web/test_jobs.py`
-- [ ] T5: The three files can be imported, with display names, errors and clean-up (R2; R12: AC12.2, AC12.4; R13: AC13.3; R15: AC15.5) - verify: `pytest tests/web/test_import.py tests/test_import_command.py`
-- [ ] T6: A change by part numbers gives a result page without a key, and form errors keep the input and name the right row (R3; R6: AC6.1, AC6.2, AC6.4; R14: AC14.2) - verify: `pytest tests/web/test_changes.py tests/web/test_result.py`
-- [ ] T7: Long lists are shown in complete pages with "Find in this result", and the largest case is fast enough (R7) - verify: `pytest tests/web/test_lists.py tests/test_performance.py`
-- [ ] T8: The assessment can be downloaded with the same bytes as from the command; old results are marked and dropped as specified (R8; R10: AC10.4, AC10.5) - verify: `pytest tests/web/test_download.py tests/web/test_kept_results.py`
-- [ ] T9: A written request can be uploaded or pasted, is shown before sending, and is sent once and unchanged (R4: AC4.1, AC4.2; R5) - verify: `pytest tests/web/test_sending.py` with a fake client, including simultaneous submissions and a newer import
-- [ ] T10: Readings and failed calls are shown completely, also without an impact (R4: AC4.3, AC4.4; R6: AC6.3, AC6.5) - verify: `pytest tests/web/test_readings.py`
-- [ ] T11: The AI paragraph can be requested from a result, with its own page before sending (R9; R10: AC10.4) - verify: `pytest tests/web/test_ai_paragraph.py`
-- [ ] T12: Hostile text is literal on every page, and every page has a sound structure and enough contrast (R12: AC12.5; R14: AC14.1, AC14.5, AC14.6) - verify: `pytest tests/web/test_escaping.py tests/web/test_page_structure.py`, both over all pages in "Pages"
-- [ ] T13: The demo script runs the real app with sample answers, and `README.md` explains the use (R15: AC15.2, AC15.4) - verify: `pytest tests/web/test_demo.py`; follow the README with the sample data
-- [ ] T14: The whole suite passes, and the implementer has looked at every page in a browser at 320 pixels if a browser is available, or reports that this was not done (R14: AC14.3, AC14.4; R15: AC15.1, AC15.5) - verify: `pytest`
+- [x] T1: The app answers with a start page and error pages in one layout, refuses requests from other hosts and origins, and sends the response headers; tests may use only the loopback address (R1: AC1.5; R11; R13: AC13.1, AC13.4; R15: AC15.1) - verify: `pytest tests/web/test_request_checks.py tests/web/test_errors.py`
+- [x] T2: `serve` starts the app from a normal installation, reports a port in use, and stops cleanly (R1: AC1.1 to AC1.4) - verify: `pytest tests/web/test_serve_command.py`, which requests a page over real HTTP; then `pip install .` in a new environment and open the start page with its style
+- [x] T3: Body limits hold while the body arrives, and bad forms are refused (R12: AC12.1, AC12.3) - verify: `pytest tests/web/test_body_limits.py`
+- [x] T4: Jobs run in the background with a queue, a working page and a list on the start page; a failed job does not stop the others (R10: AC10.1 to AC10.3, AC10.6; R13: AC13.2) - verify: `pytest tests/web/test_jobs.py`
+- [x] T5: The three files can be imported, with display names, errors and clean-up (R2; R12: AC12.2, AC12.4; R13: AC13.3; R15: AC15.5) - verify: `pytest tests/web/test_import.py tests/test_import_command.py`
+- [x] T6: A change by part numbers gives a result page without a key, and form errors keep the input and name the right row (R3; R6: AC6.1, AC6.2, AC6.4; R14: AC14.2) - verify: `pytest tests/web/test_changes.py tests/web/test_result.py`
+- [x] T7: Long lists are shown in complete pages with "Find in this result", and the largest case is fast enough (R7) - verify: `pytest tests/web/test_lists.py tests/test_performance.py`
+- [x] T8: The assessment can be downloaded with the same bytes as from the command; old results are marked and dropped as specified (R8; R10: AC10.4, AC10.5) - verify: `pytest tests/web/test_download.py tests/web/test_kept_results.py`
+- [x] T9: A written request can be uploaded or pasted, is shown before sending, and is sent once and unchanged (R4: AC4.1, AC4.2; R5) - verify: `pytest tests/web/test_sending.py` with a fake client, including simultaneous submissions and a newer import
+- [x] T10: Readings and failed calls are shown completely, also without an impact (R4: AC4.3, AC4.4; R6: AC6.3, AC6.5) - verify: `pytest tests/web/test_readings.py`
+- [x] T11: The AI paragraph can be requested from a result, with its own page before sending (R9; R10: AC10.4) - verify: `pytest tests/web/test_ai_paragraph.py`
+- [x] T12: Hostile text is literal on every page, and every page has a sound structure and enough contrast (R12: AC12.5; R14: AC14.1, AC14.5, AC14.6) - verify: `pytest tests/web/test_escaping.py tests/web/test_page_structure.py`, both over all pages in "Pages"
+- [x] T13: The demo script runs the real app with sample answers, and `README.md` explains the use (R15: AC15.2, AC15.4) - verify: `pytest tests/web/test_demo.py`; follow the README with the sample data
+- [x] T14: The whole suite passes, and the implementer has looked at every page in a browser at 320 pixels if a browser is available, or reports that this was not done (R14: AC14.3, AC14.4; R15: AC15.1, AC15.5) - verify: `pytest`
 
 ## Manual check in a real browser
 Done by the orchestrator before gate 2, with the demo script and without a key. No call to the real API. Record each step as PASS, FAIL or NOT RUN in the review records, with screenshots of steps 2, 4, 6 and 9 for the owner.
