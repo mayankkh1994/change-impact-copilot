@@ -83,6 +83,11 @@ def test_every_page_with_a_banner(start_app, tmp_path):
     pages = open_all(start_app, tmp_path, "some text", "file.csv", banner="Sample answers <b>")
     for name, page in pages.items():
         assert page.root.one("p", **{"class": "banner"}).text == "Sample answers <b>", name
+        # It lines up with the content, because it is the first thing in it, with the same width.
+        assert next(page.main.all()).attributes == {"class": "banner"}, name
+    rules = re.findall(r"([^{}]*\.banner[^{}]*)\{([^}]*)\}", CSS)
+    assert [selector.strip() for selector, _ in rules] == [".banner"]
+    assert not re.search(r"width|margin(-left|-right)?:", rules[0][1])
 
 
 def luminance(colour):
