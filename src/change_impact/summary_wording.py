@@ -16,30 +16,48 @@ from change_impact.storage import ImportData
 MAX_CHARACTERS = 1_500
 
 # Refused with everything around them, so "approv" also refuses "approved" and "disapproval".
-REFUSED_STEMS = (
+REFUSED_STEMS = tuple(
     # approval and assurance
-    *("accept", "adequa", "allow", "approv", "assur", "authori", "certif", "compli", "comply"),
-    *("confirm", "conform", "correct", "danger", "endors", "ensur", "guarant", "harmful"),
-    *("harmless", "hazard", "insignifican", "minim", "negligib", "permiss", "permit", "proceed"),
-    *("qualif", "recommend", "reject", "releas", "reliab", "risk", "safe", "satisf", "secur"),
-    *("sufficien", "suitab", "trivial", "valid", "verif"),
+    "accept adequa agree allow approv assur authori certif compli comply confirm conform consent "
+    "correct danger endors ensur grant greenlight guarant harmful harmless hazard insignifican "
+    "minim negligib permiss permit proceed qualif ratif recommend reject releas reliab risk safe "
+    "sanction satisf secur signoff sufficien suitab trivial trust unharm valid verif "
     # negation and restriction
-    *("exclu", "except", "irrelevan", "unaffect", "unchang", "unimportan", "unnecessar"),
+    "absen avoid exclu except impossib irrelevan unaffect unchang unimportan unnecessar unrelat "
+    "untouch "
     # quantity
-    *("complet", "dozen", "every", "hundred", "million", "multipl", "thousand"),
+    "billion complet countless dozen every handful hundred million multipl plenty thousand "
+    "trillion".split()
 )
 # Refused as a whole word only, because other words contain them.
 REFUSED_WORDS = frozenset(
     # approval and assurance
-    "advisable advise advised proof prove proved proven proves okay ok "
+    "advisable advise advised cleared clearance harm harmed harms pass passed passes passing "
+    "readiness ready tested proof prove proved proven proves okay ok "
     # negation and restriction
-    "arent barely cannot cant doesnt dont hardly isnt just lack lacking lacks merely neither "
-    "never no nobody non none nor not nothing nowhere only rarely sole solely unless without wont "
+    "barely cannot free hardly just lack lacking lacks merely neither never no nobody non none "
+    "nor not nothing nowhere only rarely sole solely unless without "
+    # contractions, which can have no apostrophe here; "t" is what a space in its place leaves
+    "aint arent cant couldnt didnt doesnt dont hadnt hasnt havent isnt mightnt mustnt neednt "
+    "shant shouldnt t wasnt werent wont wouldnt "
     # quantity
-    "all any both couple double each eight eighteen eighty eleven entire entirely few fewer "
-    "fifteen fifty five forty four fourteen fully half least less majority many more most nine "
-    "nineteen ninety numerous once one ones pair pairs seven seventeen seventy several single six "
-    "sixteen sixty some ten thirteen thirty three triple twelve twenty twice two whole zero".split()
+    "all any both couple double each eighth eight eighteen eighty eleven entire entirely few "
+    "fewer fifteen fifth first fifty five forty four fourteen fourth fully half least less "
+    "majority little many more most nil nine ninth nineteen ninety numerous once one ones pair "
+    "pairs second seven seventh seventeen seventy several single six sixth sixteen sixty some ten "
+    "tenth third thirteen thirty three triple twelve twenty twice two various whole zero".split()
+)
+
+# Words that are refused only together, also with a hyphen or a comma between them.
+REFUSED_PHRASES = (
+    # approval and assurance
+    *("sign off", "signs off", "signed off", "signing off", "good to go", "go ahead", "goes ahead"),
+    *("going ahead", "green light", "green lights", "green lit", "thumbs up", "in good order"),
+    # negation and restriction
+    *("apart from", "aside from", "other than", "rather than", "instead of", "limited to"),
+    *("restricted to", "far from", "fail to", "fails to", "failed to"),
+    # quantity
+    *("a lot of", "lots of", "a number of"),
 )
 
 INSTRUCTIONS = f"""\
@@ -64,7 +82,8 @@ apostrophes, quotation marks, line breaks or formatting. Put a space after a ful
 - Do not approve, assure, recommend or judge anything. Do not negate or restrict a fact, and do \
 not state a quantity in words.
 - Do not use any word that contains one of these: {", ".join(REFUSED_STEMS)}.
-- Do not use any of these words: {", ".join(sorted(REFUSED_WORDS))}."""
+- Do not use any of these words: {", ".join(sorted(REFUSED_WORDS))}.
+- Do not use any of these groups of words: {", ".join(REFUSED_PHRASES)}."""
 
 _MARK = re.compile(r"\[(F[0-9]+)\]")
 _ALLOWED = re.compile(r"[A-Za-z ,.;:()\-]*")
@@ -110,9 +129,8 @@ def check_wording(text: str, marks: Set[str], data: ImportData) -> None:
     if not known.isdisjoint(words) or RequestText(outside, known).list_known_parts():
         raise RefusedWordingError("it has a word that is a part number or document ID")
     # A hyphen must not hide a word, as in "ap-proved".
-    if any(map(_is_refused, words)) or any(
-        map(_is_refused, _WORD.findall(outside.replace("-", "")))
-    ):
+    joined = _WORD.findall(outside.replace("-", ""))
+    if any(map(_is_refused, [*words, *joined])) or any(map(_has_refused_phrase, pieces)):
         raise RefusedWordingError(
             "it has a word about approval, assurance, negation or quantity, which only code or the "
             "analyst may write"
@@ -122,6 +140,11 @@ def check_wording(text: str, marks: Set[str], data: ImportData) -> None:
 def fill_marks(text: str, facts: Mapping[str, str]) -> str:
     """Put the facts in place of their marks."""
     return _MARK.sub(lambda match: facts[match[1]], text)
+
+
+def _has_refused_phrase(piece: str) -> bool:
+    text = f" {' '.join(_WORD.findall(piece.lower()))} "
+    return any(f" {phrase} " in text for phrase in REFUSED_PHRASES)
 
 
 def _is_refused(word: str) -> bool:

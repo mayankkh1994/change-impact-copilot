@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from change_impact.summary_wording import (
     INSTRUCTIONS,
+    REFUSED_PHRASES,
     REFUSED_STEMS,
     REFUSED_WORDS,
     RefusedWordingError,
@@ -120,8 +121,52 @@ def test_ac8_5_refused_words(sample_import, word):
     refuse(f"This is {word} here. {GOOD}", sample_import, "approval, assurance, negation")
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The change was signed off",
+        "It is good to go",
+        "A Good-to-go change",
+        "It is free of problems",
+        "It is problem-free",
+        "The goods passed",
+        "Apart from this",
+        "It wasnt found",
+        "It isn t found",
+        "It has the green light",
+        "They go ahead",
+        "Ready for use",
+        "Limited to this",
+        "Other than this",
+        *("cleared", "granted", "sanctioned", "ratified", "agreed", "consent", "passes", "tested"),
+        *("harm", "trustworthy", "werent", "didnt", "wouldnt", "havent", "absent", "avoids"),
+        *("free from", "aside from", "impossible", "untouched", "unrelated", "billion", "first"),
+        *("second", "third", "various", "countless", "plenty", "handful"),
+    ],
+)
+def test_ac8_5_words_and_groups_from_the_review(sample_import, text):
+    refuse(f"{text} here. {GOOD}", sample_import, "approval, assurance, negation")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The proposal is to [F1]. The check found [F2].",
+        "This draft covers the proposal to [F1]. In the current product data, it touches [F2].",
+        "If the proposal goes to the next step, namely to [F1], then it reaches [F2].",
+        "Engineering proposes to [F1]; through the product structure, this leads to [F2].",
+        "The proposal, which is to [F1], also affects related items: the check lists [F2].",
+        "The request asks to [F1], and the search from the changed item upwards shows [F2].",
+        "As a result of the plan to [F1], the following are touched: [F2]. The details are below.",
+        "The team would [F1]. Together with it, please look at [F2] (see the lists for details).",
+    ],
+)
+def test_ac8_5_ordinary_sentences_pass(sample_import, text):
+    check_wording(text, MARKS, sample_import)
+
+
 def test_ac8_5_every_listed_word_is_refused_and_named_in_the_instructions(sample_import):
-    for word in (*REFUSED_STEMS, *REFUSED_WORDS):
+    for word in (*REFUSED_STEMS, *REFUSED_WORDS, *REFUSED_PHRASES):
         refuse(f"{GOOD} So {word}", sample_import, "approval, assurance")
         assert word in INSTRUCTIONS
 
