@@ -1,18 +1,51 @@
-"""Command line: parses options, calls the import functions and prints their results."""
+"""Command line: parses options, calls the import and impact functions and prints their results."""
 
 import argparse
 import io
+import logging
+import os
 import sys
 from collections.abc import Sequence
+from contextlib import suppress
+from dataclasses import replace
 
+from change_impact.impact import Change, find_impact
+from change_impact.impact_report import describe_impact
 from change_impact.importer import import_files
-from change_impact.problems import Problem, escape_text
-from change_impact.storage import StorageError, list_imports
+from change_impact.problems import Problem, escape_text, show_value
+from change_impact.storage import StorageError, list_imports, read_current_import
 from change_impact.validation import Counts
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_DATABASE = "change_impact.db"
 MAX_SHOWN_PROBLEMS = 100
 EXIT_CANCELLED = 130  # the usual code for a command stopped with Ctrl+C
+
+
+class OutputError(Exception):
+    """The result cannot be written to standard output. The message is safe to display."""
+
+
+class _AddChange(argparse.Action):
+    """Collects the change options in the order given."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        changes = namespace.changes or []
+        kind = option_string.removeprefix("--")
+        namespace.changes = [*changes, Change(kind, *values)]
+
+
+class _SetAssembly(argparse.Action):
+    """Limits the change just before this option to one assembly."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        changes = namespace.changes
+        if not changes:
+            parser.error(f"{option_string} must follow the change it belongs to")
+        if changes[-1].assembly is not None:
+            parser.error(f"{option_string} can be given only once for each change")
+        namespace.changes = [*changes[:-1], replace(changes[-1], assembly=values)]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -30,7 +63,37 @@ def build_parser() -> argparse.ArgumentParser:
 
     list_command = commands.add_parser("imports", help="list the imports", allow_abbrev=False)
 
-    for command in (import_command, list_command):
+    impact_command = commands.add_parser(
+        "impact",
+        help="find the parts and documents that changes affect in the current import",
+        description="Find the parts and documents that changes affect in the current import. "
+        "Give one or more changes.",
+        allow_abbrev=False,
+    )
+    for option, names, explanation in (
+        ("--replace", ("OLD", "NEW"), "replace a part, everywhere or in one assembly"),
+        ("--remove", ("PART",), "remove a part, everywhere or from one assembly"),
+        ("--add", ("PART",), "add a part to an assembly; needs --in"),
+        ("--revise", ("PART",), "revise a part, everywhere it is used"),
+    ):
+        impact_command.add_argument(
+            option,
+            dest="changes",
+            action=_AddChange,
+            nargs=len(names),
+            metavar=names,
+            help=explanation,
+        )
+    impact_command.add_argument(
+        "--in",
+        dest="changes",
+        action=_SetAssembly,
+        metavar="ASSEMBLY",
+        help="limit the change just before this option to one assembly",
+    )
+
+    for command in (import_command, list_command, impact_command):
+        command.set_defaults(usage_error=command.error)  # shows the usage of this command
         command.add_argument(
             "--db",
             default=DEFAULT_DATABASE,
@@ -45,20 +108,30 @@ def main(argv: Sequence[str] | None = None) -> int:
         if isinstance(stream, io.TextIOWrapper):
             # Not every terminal can show every character. That must not stop the command.
             stream.reconfigure(errors="backslashreplace")
-    args = build_parser().parse_args(argv)
+    # parse_args would report unknown words with the general usage, and without escaping them.
+    args, unknown = build_parser().parse_known_args(argv)
+    if unknown:
+        args.usage_error(f"unrecognized arguments: {', '.join(map(show_value, unknown))}")
+    if args.command == "impact" and not args.changes:
+        args.usage_error("give at least one of --replace, --remove, --add and --revise")
     try:
         if args.command == "import":
             return _run_import(args)
+        if args.command == "impact":
+            return _run_impact(args)
         return _run_list(args)
-    except StorageError as error:
+    except (StorageError, OutputError) as error:
         _print_error(str(error))
     except KeyboardInterrupt:
-        # The interrupt may arrive just after the save, so do not claim that nothing was saved.
-        print(
-            "Cancelled. An import is saved completely or not at all; "
-            "use the imports command to see what is saved.",
-            file=sys.stderr,
-        )
+        if args.command == "impact":
+            message = "The impact check did not finish. It never changes the imported data."
+        else:
+            # The interrupt may arrive just after the save, so do not claim nothing was saved.
+            message = (
+                "An import is saved completely or not at all; "
+                "use the imports command to see what is saved."
+            )
+        print(f"Cancelled. {message}", file=sys.stderr)
         return EXIT_CANCELLED
     except Exception as error:  # the analyst gets a message, never a stack trace
         _print_error(f"Unexpected problem ({type(error).__name__}).")
@@ -67,6 +140,32 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def _print_error(message: str) -> None:
     print(f"Error: {message}", file=sys.stderr)
+
+
+def _write_output(text: str, note: str = "") -> None:
+    """Write a result to standard output, now, so that a failure is reported here.
+
+    `note` is added to the error message, for what the user must know even without the output.
+    """
+    try:
+        if sys.stdout is None:  # Python does this if the command is started without one
+            raise OSError
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except OSError as error:
+        _discard_output()
+        message = f"The output could not be written completely ({type(error).__name__}). {note}"
+        raise OutputError(message.rstrip()) from error
+
+
+def _discard_output() -> None:
+    """Send what is left in the buffer nowhere. Python would otherwise fail on it at exit."""
+    with suppress(AttributeError, OSError):
+        null_device = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(null_device, sys.stdout.fileno())
+        finally:
+            os.close(null_device)
 
 
 def _run_import(args: argparse.Namespace) -> int:
@@ -79,23 +178,46 @@ def _run_import(args: argparse.Namespace) -> int:
         print(f"Nothing was saved. Total errors: {len(result.errors)}", file=sys.stderr)
         return 1
     if result.already_loaded:
-        print(f"This data is already loaded as import {result.number}. No new import was made.")
+        message = f"This data is already loaded as import {result.number}. No new import was made."
     else:
-        print(f"Saved import {result.number}: {_describe_counts(result.counts)}.")
+        message = f"Saved import {result.number}: {_describe_counts(result.counts)}."
+    _write_output(f"{message}\n", note=message)
     return 0
 
 
 def _run_list(args: argparse.Namespace) -> int:
     imports = list_imports(args.db)
-    if not imports:
-        print("There are no imports yet.")
+    lines = [] if imports else ["There are no imports yet."]
     for position, item in enumerate(imports):
         names = ", ".join(map(escape_text, (item.parts_file, item.bom_file, item.documents_file)))
         current = " (current)" if position == 0 else ""
-        print(
+        lines.append(
             f"Import {item.number}{current}: {item.imported_at:%Y-%m-%d %H:%M:%S} UTC, "
             f"{_describe_counts(item.counts)}, from {names}"
         )
+    _write_output("\n".join(lines) + "\n")
+    return 0
+
+
+def _run_impact(args: argparse.Namespace) -> int:
+    try:
+        data = read_current_import(args.db)
+    except StorageError as error:
+        logger.info("Impact check failed: %s", type(error).__name__)
+        raise
+    if data is None:
+        _print_error("There is no import yet. Import data first, with the import command.")
+        return 1
+    result = find_impact(data, args.changes)
+    if result.impact is None:
+        for error in result.errors:
+            place = "" if error.change_number is None else f"change {error.change_number}: "
+            _print_error(f"{place}{error.message}")
+        print(f"No impact is reported. Total errors: {len(result.errors)}", file=sys.stderr)
+        return 1
+    for warning in result.impact.warnings:
+        print(f"Warning: {warning}", file=sys.stderr)
+    _write_output(describe_impact(result.impact))
     return 0
 
 

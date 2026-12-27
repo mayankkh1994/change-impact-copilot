@@ -1,47 +1,132 @@
-"""A set at the size limits imports within the time limit (AC8.1). Run with -s to see the time."""
+"""Time limits on data at the size limits (001 AC8.1, 002 R9). Run with -s to see the times."""
 
+import re
 import subprocess
 import sys
 import time
+from itertools import product
+from types import SimpleNamespace
 
-from conftest import document, link, part
+import pytest
+from conftest import BOM_HEADER, DOCUMENTS_HEADER, PARTS_HEADER, csv_text, document, link, part
 
 from change_impact.formats import BOM, DOCUMENTS, PARTS
 
 LEVELS = 20
+PER_LEVEL = PARTS.max_rows // LEVELS
+LOWEST = f"P-{LEVELS - 1:02}"
 TIME_LIMIT_SECONDS = 60
 
 
-def test_ac8_1_full_size_import(make_files, tmp_path):
-    per_level = PARTS.max_rows // LEVELS
-    links_per_part = BOM.max_rows // (PARTS.max_rows - per_level) + 1
+def run_timed(name, output, *arguments):
+    """Run a command in its own process, with its output in a file, and measure all of it."""
+    command = [sys.executable, "-m", "change_impact", *arguments]
+    with output.open("w", encoding="utf-8") as file:
+        start = time.perf_counter()
+        result = subprocess.run(command, stdout=file, stderr=subprocess.PIPE, text=True)
+        seconds = time.perf_counter() - start
+    print(f"\n{name}: {seconds:.1f} seconds")
+    assert result.returncode == 0, result.stderr
+    return SimpleNamespace(seconds=seconds, out=output.read_text(encoding="utf-8"))
+
+
+def count_affected(result):
+    """Return the stated number of affected parts, after checking that all are listed."""
+    count = int(re.search(r"^Affected parts: (\d+)$", result.out, re.MULTILINE)[1])
+    assert result.out.count("\n    Path: ") == count
+    return count
+
+
+@pytest.fixture(scope="session")
+def full_size_import(tmp_path_factory):
+    """The largest data the import accepts, imported once for all tests here."""
+    folder = tmp_path_factory.mktemp("full_size")
+    links_per_part = BOM.max_rows // (PARTS.max_rows - PER_LEVEL) + 1
 
     # Every part uses parts from the next level, so many are shared and the BOM is 19 links deep.
     links = [
-        link(f"P-{level:02}-{i:05}", f"P-{level + 1:02}-{(i * 7 + step * 13) % per_level:05}")
+        link(f"P-{level:02}-{i:05}", f"P-{level + 1:02}-{(i * 7 + step * 13) % PER_LEVEL:05}")
         for step in range(links_per_part)
         for level in range(LEVELS - 1)
-        for i in range(per_level)
+        for i in range(PER_LEVEL)
     ][: BOM.max_rows]
-    files = make_files(
-        parts=[
-            part(f"P-{level:02}-{i:05}", description=f"Synthetic part {i} on level {level}")
-            for level in range(LEVELS)
-            for i in range(per_level)
-        ],
-        bom=links,
-        documents=[
-            document(f"DOC-{i:06}", f"P-{i % LEVELS:02}-{i // LEVELS:05}")
-            for i in range(DOCUMENTS.max_rows)
-        ],
-    )
-    command = [sys.executable, "-m", "change_impact", "import", "--parts", files.parts]
-    command += ["--bom", files.bom, "--documents", files.documents, "--db", tmp_path / "x.db"]
-    start = time.perf_counter()
-    result = subprocess.run(command, capture_output=True, text=True)
-    seconds = time.perf_counter() - start
+    contents = {
+        "parts": csv_text(
+            PARTS_HEADER,
+            [
+                part(f"P-{level:02}-{i:05}", description=f"Synthetic part {i} on level {level}")
+                for level in range(LEVELS)
+                for i in range(PER_LEVEL)
+            ],
+        ),
+        "bom": csv_text(BOM_HEADER, links),
+        "documents": csv_text(
+            DOCUMENTS_HEADER,
+            [
+                document(f"DOC-{i:06}", f"P-{i % LEVELS:02}-{i // LEVELS:05}")
+                for i in range(DOCUMENTS.max_rows)
+            ],
+        ),
+    }
+    arguments = ["import"]
+    for name, text in contents.items():
+        path = folder / f"{name}.csv"
+        path.write_text(text, encoding="utf-8", newline="")
+        arguments += [f"--{name}", path]
+    database = folder / "x.db"
+    result = run_timed("Full-size import", folder / "out.txt", *arguments, "--db", database)
+    return SimpleNamespace(database=database, seconds=result.seconds, out=result.out)
 
-    print(f"\nFull-size import: {seconds:.1f} seconds")
-    assert result.returncode == 0, result.stderr
-    assert "100000 parts, 500000 BOM links, 100000 documents" in result.stdout
-    assert seconds < TIME_LIMIT_SECONDS
+
+def test_ac8_1_full_size_import(full_size_import):
+    assert "100000 parts, 500000 BOM links, 100000 documents" in full_size_import.out
+    assert full_size_import.seconds < TIME_LIMIT_SECONDS
+
+
+def test_002_ac9_1_one_change_with_many_affected_parts(full_size_import, tmp_path):
+    result = run_timed(
+        "One revised part (002 AC9.1)",
+        tmp_path / "out.txt",
+        *("impact", "--revise", f"{LOWEST}-00000", "--db", full_size_import.database),
+    )
+    count = count_affected(result)
+    print(f"{count} affected parts")
+    assert count >= 50_000
+    assert result.seconds < 10
+
+
+def test_002_ac9_2_twenty_replacements(full_size_import, tmp_path):
+    changes = []
+    for i in range(20):
+        changes += ["--replace", f"{LOWEST}-{i:05}", f"{LOWEST}-{i + 100:05}"]
+    result = run_timed(
+        "20 replaced parts (002 AC9.2)",
+        tmp_path / "out.txt",
+        *("impact", *changes, "--db", full_size_import.database),
+    )
+    count = count_affected(result)
+    print(f"{count} affected parts")
+    assert "Changes: 20\n" in result.out
+    assert count >= 50_000
+    assert result.seconds < 30
+
+
+def test_002_ac9_3_huge_number_of_paths(run_import, make_files, tmp_path):
+    levels = [(f"L{level:02}-A", f"L{level:02}-B") for level in range(1, 51)]
+    pairs = [("TOP", child) for child in levels[0]]
+    for above, below in zip(levels, levels[1:], strict=False):
+        pairs += product(above, below)
+    files = make_files(
+        parts=[part("TOP"), *(part(number) for level in levels for number in level)],
+        bom=[link(*pair) for pair in pairs],
+        documents=[],
+    )
+    database = tmp_path / "paths.db"
+    assert run_import(files, "--db", database).code == 0
+    result = run_timed(
+        "Huge number of paths (002 AC9.3)",
+        tmp_path / "out.txt",
+        *("impact", "--revise", "L50-A", "--db", database),
+    )
+    assert count_affected(result) == 99
+    assert result.seconds < 5

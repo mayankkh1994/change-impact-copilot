@@ -37,3 +37,9 @@ Default stack: Python, FastAPI, Pydantic, SQLite, pytest, ruff. The LLM sits beh
 | 004 | Draft assessment | Every claim cites a computed result |
 | 005 | Web page | A user can go from upload to report |
 | 006 | CI on GitHub | Tests and security scans run on each pull request |
+
+## Owner decisions (2026-12-26)
+- **Goal:** finish the whole backlog so that the app works from upload to report.
+- **Approvals for 002 to 006:** the owner approves each merge. The orchestrator approves a spec that has no blocking question, and lists its assumptions at the merge gate. Questions where a wrong guess would matter still go to the owner.
+- **Impact rule:** confirmed as written in `sample-data/README.md`: every parent up to the finished goods, and the documents linked to those parts or to the changed parts.
+- **AI model:** the Claude API, with the owner's own key in a local `.env` file.
