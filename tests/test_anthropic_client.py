@@ -536,6 +536,6 @@ def test_ac10_1_a_test_that_uses_the_network_fails(no_network):
         AnthropicClient(KEY).read("synthetic text")
     assert failed.value.kind == "no_connection"
     with pytest.raises(OSError, match="must not use the network"):
-        socket.create_connection(("127.0.0.1", 9))
+        socket.create_connection(("192.0.2.1", 9))  # reserved for documentation
     assert no_network  # without the next line, this test would fail
     no_network.clear()
