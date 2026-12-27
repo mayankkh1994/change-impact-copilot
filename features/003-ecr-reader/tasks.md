@@ -3,7 +3,7 @@
 Do not start until `status.md` records that the spec is approved.
 
 - [x] T1: Quotes and whole part numbers are found in the original text, with their line numbers (R2: AC2.1, AC2.3) - verify: `pytest tests/test_evidence.py`
-- [ ] T2: The model answer has a strict format, and an answer that breaks it or contains a false quote or part number is refused as a whole (R2: AC2.2, AC2.3; R6: AC6.15; R7: AC7.3) - verify: `pytest tests/test_model_answer.py`
+- [x] T2: The model answer has a strict format, and an answer that breaks it or contains a false quote or part number is refused as a whole (R2: AC2.2, AC2.3; R6: AC6.15; R7: AC7.3) - verify: `pytest tests/test_model_answer.py`
 - [ ] T3: The reader function turns an answer into numbered changes, facts, open questions and `missing_information`, with every part number checked against the import; ECR-002 matches its expected file (R1: AC1.1 for ECR-002, AC1.3; R3 except AC3.4; R8: AC8.1) - verify: `pytest tests/test_request_reader.py`
 - [ ] T4: The reader adds the impact when every change is clear, and turns engine errors into open questions; ECR-001 and ECR-003 match their expected files (R1: AC1.1; R3: AC3.4; R4: AC4.1 to AC4.3; R8: AC8.3) - verify: `pytest tests/test_request_reader.py`
 - [ ] T5: Other kinds of change and unused part numbers are reported, and an answer that obeyed the ECR-003 injection gives no impact (R1: AC1.4, AC1.5; R7: AC7.1, AC7.2) - verify: `pytest tests/test_request_reader.py`
