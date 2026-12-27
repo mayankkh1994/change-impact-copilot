@@ -120,7 +120,7 @@ Lists of parts and documents have no repeats and are in ASCII order of part numb
 - No network access and no LLM. Tests use synthetic data only.
 
 ## Assumptions
-Not yet confirmed by the owner. The first four matter most.
+Accepted by the owner at gate 2 (2026-12-27). The first four matter most.
 1. Lifecycle states never hide anything. They are shown next to each part, and a replacement or added part that is not `released` gives a warning.
 2. A new part must be in the imported parts file before it can be used as a replacement or an addition. It does not need to be in the BOM.
 3. A revision applies everywhere the part is used, because an import holds one revision per part. Limiting it to one assembly is refused, so that no parent is missed. For a change in one assembly, use a replacement.
