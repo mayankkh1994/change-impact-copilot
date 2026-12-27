@@ -15,7 +15,7 @@ import threading
 import time
 import warnings
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 
 import anthropic
@@ -146,6 +146,17 @@ _NOT_CONNECTED = (
 )
 
 
+def _has_bad_host(error: anthropic.APIConnectionError) -> bool:
+    """Whether the name of the proxy is malformed, such as "proxy..test".
+
+    Python then fails to encode the name before it looks it up, and the HTTP library passes that
+    error on. Our own host name is fixed, so it can only be the proxy. A decoding error is
+    different: it would be about something that was received.
+    """
+    cause = error.__cause__
+    return isinstance(cause, UnicodeError) and not isinstance(cause, UnicodeDecodeError)
+
+
 class _Exchange:
     """Follows the attempts of one call. The SDK tells neither what was sent nor what came back."""
 
@@ -161,7 +172,7 @@ class _Exchange:
         try:
             return call_next(request)
         except anthropic.APIConnectionError as error:
-            if not isinstance(error.__cause__, _NOT_CONNECTED):
+            if not isinstance(error.__cause__, _NOT_CONNECTED) and not _has_bad_host(error):
                 self.may_be_sent = True
             raise
 
@@ -296,16 +307,19 @@ class AnthropicClient:
 
 
 def _check_certificate_folder() -> None:
-    """Raise OSError if SSL_CERT_DIR is used but has no certificates.
+    """Raise OSError if SSL_CERT_DIR is used but none of its folders has certificates.
 
-    Python accepts such a folder, and every connection fails later without naming the setting.
+    Python accepts this, and every connection fails later without naming the setting. It skips a
+    folder that it cannot read, so one good folder is enough.
     """
     folders = os.environ.get("SSL_CERT_DIR")
     if not folders or os.environ.get("SSL_CERT_FILE"):  # the file is used instead of the folder
         return
-    names = [name for folder in folders.split(os.pathsep) if folder for name in os.listdir(folder)]
-    if not any(map(_CERTIFICATE_NAME.fullmatch, names)):
-        raise FileNotFoundError
+    for folder in filter(None, folders.split(os.pathsep)):
+        with suppress(OSError):
+            if any(map(_CERTIFICATE_NAME.fullmatch, os.listdir(folder))):
+                return
+    raise FileNotFoundError
 
 
 def _requested_wait(headers: httpx2.Headers) -> float:
@@ -388,11 +402,13 @@ def _explain(
                 f"The connection to Anthropic's service ({API_HOST}) was lost. The {sent} may have "
                 "been sent and charged. Check the network connection and try again."
             )
+        case anthropic.APIConnectionError() if _has_bad_host(error):
+            return "setup_failed", _SETUP_FAILED
         case anthropic.APIConnectionError():
             return "no_connection", (
                 f"Anthropic's service ({API_HOST}) could not be reached, so nothing was sent. "
-                "Check the network connection and any proxy and certificate settings, and try "
-                "again."
+                "Check the network connection and any proxy and certificate settings (such as "
+                "HTTPS_PROXY and SSL_CERT_FILE), and try again."
             )
         case _:
             return "unusable", "The AI's answer is unusable. Please try again."
