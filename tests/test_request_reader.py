@@ -80,7 +80,7 @@ def test_ac1_3_changes_are_merged_and_numbered_like_the_impact(sample_import):
         change("remove", "drop WB-4201", named("WB-4201"), assembly=named("AS-1100")),
         change("revise", "new PK-6001", named("PK-6001"), assembly=NOT_STATED),
         change("remove", "WB-4201 goes", named("WB-4201"), assembly=named("AS-1100")),
-        change("revise", "PK-6001 again", named("PK-6001"), assembly=unclear("some")),
+        change("revise", "PK-6001 again", named("PK-6001"), assembly=everywhere("each")),
         change("remove", "no MC-4001", named("MC-4001"), assembly=everywhere("all")),
         change("remove", "no more MC-4001", named("MC-4001"), assembly=everywhere("anywhere")),
     )
@@ -121,6 +121,37 @@ def test_ac1_3_vague_changes_are_not_merged(sample_import):
 def test_r3_needed_parts_for_each_kind(sample_import, item, missing):
     reading = read_changes(sample_import, item)
     assert reading.missing_information == missing.split()
+    assert reading.impact is None
+
+
+def test_r3_a_revision_that_is_limited_to_an_assembly(sample_import):
+    def read_revision(assembly):
+        return read_changes(
+            sample_import, change("revise", "new PK-6001", named("PK-6001"), assembly=assembly)
+        )
+
+    reading = read_revision(unclear("only in some products"))
+    assert summary(reading) == [("affected_assembly", 1, "unclear")]
+    assert reading.open_questions[0].question == (
+        'The request says "only in some products". In which assembly does this apply?'
+    )
+    assert reading.impact is None
+    assert read_revision(unclear()).missing_information == ["affected_assembly"]
+
+    assert summary(read_revision(named("FG-1001"))) == [("affected_assembly", 1, "refused")]
+    for clear in (everywhere("in all products"), NOT_STATED):
+        reading = read_revision(clear)
+        assert reading.missing_information == []
+        assert reading.impact == find_impact(sample_import, [Change("revise", "PK-6001")]).impact
+
+
+def test_r3_a_vague_revision_is_not_merged_with_a_clear_one(sample_import):
+    reading = read_changes(
+        sample_import,
+        change("revise", "new PK-6001", named("PK-6001")),
+        change("revise", "PK-6001 again", named("PK-6001"), assembly=unclear("some")),
+    )
+    assert summary(reading) == [("affected_assembly", 2, "unclear")]
     assert reading.impact is None
 
 

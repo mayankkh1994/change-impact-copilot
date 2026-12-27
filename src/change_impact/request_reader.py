@@ -48,7 +48,7 @@ _QUESTIONS: dict[RequestField, str] = {
     "effectivity": "From which date, lot or shipment does the change apply?",
     "existing_stock": "What should happen to the existing stock: use up, rework, return or scrap?",
 }
-_ASSEMBLY_QUESTION_FOR_ADDING = "In which assembly does this apply?"
+_SHORT_ASSEMBLY_QUESTION = "In which assembly does this apply?"
 
 _NEEDED_FACTS: dict[ChangeKind, tuple[str, ...]] = {
     "replace": ("part", "replacement", "assembly"),
@@ -200,7 +200,7 @@ def _identity(change: RequestChange) -> tuple:
         fact = getattr(change, name)
         if fact.status == "stated":
             identity.append(fact.part_number)
-        elif name in _NEEDED_FACTS[change.kind]:
+        elif name in _NEEDED_FACTS[change.kind] or fact.status == "unclear":
             # Two vague descriptions can mean two parts.
             identity.append((fact.status, fact.quote if fact.status == "unclear" else None))
         else:
@@ -234,7 +234,8 @@ def _ask_about_changes(changes: list[RequestChange], known: Set[str]) -> Iterato
             if fact.status == "stated":
                 cause = None if fact.part_number in known else "unknown_part"
             elif name not in _NEEDED_FACTS[change.kind]:
-                cause = None
+                # A revision needs no assembly, but a vague limit to one must not be ignored.
+                cause = "unclear" if fact.status == "unclear" else None
             elif fact.status == "everywhere":
                 # A part is added to one assembly, so "everywhere" does not answer the question.
                 cause = "unclear" if change.kind == "add" else None
@@ -267,8 +268,8 @@ def _ask(
 ) -> OpenQuestion:
     """Write a question from the fixed templates. Only a quote or a part number is added."""
     question = _QUESTIONS[field]
-    if field == "affected_assembly" and change.kind == "add":
-        question = _ASSEMBLY_QUESTION_FOR_ADDING
+    if field == "affected_assembly" and change.kind in ("add", "revise"):
+        question = _SHORT_ASSEMBLY_QUESTION
     if cause == "unknown_part":
         named = escape_text(fact.part_number)
         question = f'The request names "{named}", which is not in the product data. {question}'
