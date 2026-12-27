@@ -94,6 +94,42 @@ python scripts/live_check.py
 
 It also asks first. All three calls together usually cost about $0.15, at most about $2.50. Three requests are a small sample, not a measure of accuracy.
 
+## Write a draft assessment
+
+`assess` writes the impact assessment as Markdown, for you to edit and send to the approver. Code writes it from the computed results, so it is complete, and the same input always gives the same document. Import the product data first, as described above.
+
+**From part numbers.** This needs no key and sends nothing. The options for the changes are those of `impact`:
+
+```
+python -m change_impact assess --replace WB-4201 WB-4202 --in AS-1100 --output draft-ecr-001.md
+```
+
+The document has a summary, the changes, the open questions, points for the approver, and the full lists of affected parts and documents. Part numbers alone give no reason, effectivity or stock instruction, so these are listed as questions. Add the answers to the draft yourself.
+
+**From a written request.** An AI reads the request first. The key, the notice, the question and the costs are those of `read`:
+
+```
+python -m change_impact assess --request sample-data/change-requests/ECR-001.md --output draft-ecr-001-request.md
+```
+
+If the request is too unclear to find the impact, you still get a document. Its title says that it is incomplete, and it lists the questions for the requester.
+
+**Saving.** `--output` always makes a new file. It never overwrites one, because that could hold your edits: choose another name instead. Without `--output`, the document is printed.
+
+**A paragraph worded by AI (optional).** With `--ai-summary`, an AI model adds one paragraph below the fixed summary. The rest of the document stays the same. The command first shows exactly what it will send, and asks:
+
+| | |
+|---|---|
+| What is sent | The facts of the summary: the changes, the first 10 finished goods, and counts. This is product data: it contains part numbers. No descriptions, titles, paths or text of the request |
+| To whom | Anthropic (`api.anthropic.com`), which keeps the data for 30 days |
+| Cost | Usually about $0.03, at most about $0.23. These are estimates |
+| Checked by code | Each fact is there exactly once and is filled in by code. The words around the facts have no digits, no part numbers, and no word from a list about approval, assurance, negation or quantity. If any check fails, the paragraph is left out |
+| Not checked | What the words around the facts mean. They can still mislead, so compare them with the list above the paragraph, which counts if they differ |
+
+If you refuse, or if the call fails, you still get the complete assessment without the paragraph. The tests use hand-written answers: no live check is recorded, so it is not known whether the real model writes useful wording that passes the checks.
+
+The assessment is a draft and not a decision. It does not judge technical risk, and it does not look at parts below a changed part.
+
 ## How a feature gets built
 
 1. Describe the feature in `features/NNN-name/request.md`.
