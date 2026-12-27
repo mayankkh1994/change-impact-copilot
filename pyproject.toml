@@ -18,6 +18,8 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["scripts"]
+# Loads our package before pytest's other plugins, for the workaround in its __init__.py.
+addopts = "-p change_impact"
 
 [tool.ruff]
 line-length = 100
