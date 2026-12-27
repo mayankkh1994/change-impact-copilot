@@ -70,6 +70,13 @@ def test_ac2_3_the_text_decides_what_is_whole_and_not_the_cut_of_the_quote():
     assert source.find_with_part("WB-420", "WB-420") == Quote("WB-420", 2, 2)
 
 
+@pytest.mark.parametrize("quote", ["replace WB-42", "replace WB-420", "replace", "-4201 now"])
+def test_ac2_3_a_quote_that_cuts_off_the_part_number_does_not_prove_it(quote):
+    source = request("replace WB-4201 now")
+    assert source.find(quote) is not None
+    assert source.find_with_part(quote, "WB-4201") is None
+
+
 def test_known_parts_in_the_order_of_the_text():
     source = request("B-2 then A-1/C-3, B-2 and D-4x", "A-1", "B-2", "C-3", "D-4", "E-5")
     assert source.list_known_parts() == ["B-2", "A-1", "C-3"]

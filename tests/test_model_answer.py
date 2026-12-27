@@ -56,6 +56,7 @@ def test_ac1_2_facts_have_their_lines():
         pytest.param(remove(named("X-1") | {"part_number": None}), id="part_without_number"),
         pytest.param(remove(named("X-1", "scrap X-12")), id="ac2_3_longer_number"),
         pytest.param(remove(named("X-1", "scrap X-1")), id="ac2_3_cut_number"),
+        pytest.param(remove(named("X-1", "Remove X-")), id="ac2_3_quote_cuts_the_number_off"),
         pytest.param(remove(named("X-1", "everywhere")), id="ac2_3_number_outside_its_quote"),
         pytest.param(remove(NOT_STATED | {"quote": "Remove"}), id="not_stated_with_quote"),
         pytest.param(remove(NOT_STATED | {"part_number": "X-1"}), id="not_stated_with_number"),
