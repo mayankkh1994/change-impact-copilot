@@ -71,7 +71,7 @@ A field is missing if it is needed and is `not_stated` or `unclear`, or if its p
 
 ### R5: Say what is sent, and ask first
 - AC5.1: Given a readable file, when I run the command, then before sending it says that the complete text of the file, with its size, goes to Anthropic (`api.anthropic.com`), names the model, says that Anthropic keeps the data for 30 days, and gives the usual and highest expected cost. It also says that the product data and the file name are not sent.
-- AC5.2: Given that notice, when I answer anything except `y` or `yes`, then nothing is sent and the command exits with code 1. With `--yes` the notice is shown, but not the question.
+- AC5.2: Given that notice, when I answer anything except `y` or `yes` (upper or lower case), then nothing is sent and the command exits with code 1. With `--yes` the notice is shown, but not the question.
 - AC5.3: Given input that is not a terminal and no `--yes`, then nothing is sent, and the error explains `--yes`.
 - AC5.4: Given a request that is sent, then it contains only the fixed instructions, the answer format, the settings and the file's text. It contains no file name, path, product data or tools.
 - AC5.5: Given an environment that sets another API address for the SDK, then the text still goes only to `api.anthropic.com`.
