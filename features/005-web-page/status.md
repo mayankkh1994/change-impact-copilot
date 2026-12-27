@@ -8,3 +8,4 @@ Log:
 - 2026-12-27 APPROVED: spec READY, no blocking question; its 12 assumptions go to the owner at gate 2, with screenshots; recheck it against 004 once that is built
 - 2026-12-27 IMPLEMENTING: 004 is built and in review round 2 on a separate copy; sent to implementer. Fixes from that review are merged into this branch later
 - 2026-12-27 REVIEW: built, and merged with the last fixes of 004 at 3c5ef59; all 1398 tests, ruff, pip-audit and gitleaks pass in the own run of the orchestrator; review round 1 and the manual browser check started. Live check NOT RUN
+- 2026-12-27 Manual browser check: all 12 steps PASS, 5 small wording and layout points to improve; see review/browser-check.md
