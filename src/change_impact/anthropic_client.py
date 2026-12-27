@@ -4,16 +4,20 @@ Only this module uses the SDK. It sends the fixed instructions, the answer forma
 and the text, and gives the model no tools. The answer is untrusted: `check_answer` checks it.
 """
 
+import email.utils
 import logging
+import math
 import os
 import secrets
 import threading
+import time
 import warnings
 from collections.abc import Iterator
 from contextlib import contextmanager
 
 import anthropic
 import httpx2
+from anthropic import APIRequest, CallNext
 
 from change_impact.model_answer import ModelAnswer
 from change_impact.model_client import ErrorKind, ModelError, ModelReply, Usage
@@ -22,6 +26,7 @@ from change_impact.model_settings import (
     EFFORT,
     MAX_OUTPUT_TOKENS,
     MAX_RETRIES,
+    MAX_WAIT_SECONDS,
     MODEL,
     TIMEOUT_SECONDS,
 )
@@ -64,7 +69,7 @@ number gets a new revision or a changed design).
 - part: the part that is replaced, removed, added or revised.
 - replacement: the new part of a replace change. For every other kind: not_stated.
 - assembly: the assembly in which the part is replaced, removed or added. For revise: not_stated, \
-unless the request limits the revision to one assembly.
+unless the request limits the revision to an assembly. If that limit is vague, it is unclear.
 
 reason, effectivity, existing_stock: why the change is needed, from which date, lot or shipment it \
 applies, and what happens to the existing stock. Each is one fact for the whole request. If it \
@@ -78,6 +83,66 @@ _SDK_LOGGERS = ("anthropic", "httpx2", "httpcore2")
 _HEADERS_VARIABLE = "ANTHROPIC_CUSTOM_HEADERS"
 _environment_lock = threading.Lock()
 
+# With these causes, no connection was made, so the text did not leave the computer.
+_NOT_CONNECTED = (
+    httpx2.ConnectError,
+    httpx2.ConnectTimeout,
+    httpx2.PoolTimeout,
+    httpx2.ProxyError,
+    httpx2.UnsupportedProtocol,
+)
+
+
+class _Exchange:
+    """Follows the attempts of one call. The SDK tells neither what was sent nor what came back."""
+
+    def __init__(self) -> None:
+        self.response: httpx2.Response | None = None
+        """The response of the last attempt, or None if that attempt got none."""
+        self.may_be_sent = False
+        """Whether any attempt may have sent the text."""
+
+    def attempt(self, request: APIRequest, call_next: CallNext) -> anthropic.APIResponse:
+        """An SDK middleware, which runs once for each attempt."""
+        self.response = None
+        try:
+            return call_next(request)
+        except anthropic.APIConnectionError as error:
+            if not isinstance(error.__cause__, _NOT_CONNECTED):
+                self.may_be_sent = True
+            raise
+
+    def receive(self, response: httpx2.Response) -> None:
+        """Keep the response, and stop the SDK from sleeping for a long time before its retry."""
+        self.response = response
+        self.may_be_sent = True
+        if _requested_wait(response.headers) > MAX_WAIT_SECONDS:
+            response.headers["x-should-retry"] = "false"  # the SDK obeys this header
+
+    @property
+    def request_id(self) -> str | None:
+        return None if self.response is None else self.response.headers.get("request-id")
+
+    @property
+    def body(self) -> dict:
+        """The response as JSON. The SDK drops it if it cannot parse the answer."""
+        try:
+            body = None if self.response is None else self.response.json()
+        except (ValueError, RuntimeError):  # not JSON, or not received completely
+            return {}
+        return body if isinstance(body, dict) else {}
+
+    @property
+    def usage(self) -> Usage | None:
+        usage = self.body.get("usage")
+        if not isinstance(usage, dict):
+            return None
+        tokens = (usage.get("input_tokens"), usage.get("output_tokens"))
+        return Usage(*tokens) if all(type(count) is int for count in tokens) else None
+
+    def error(self, kind: ErrorKind, message: str) -> ModelError:
+        return ModelError(kind, message, self.usage, self.request_id)
+
 
 class AnthropicClient:
     """Sends a text to Anthropic, and to nobody else. The caller must have the user's agreement."""
@@ -90,51 +155,54 @@ class AnthropicClient:
     def read(self, text: str) -> ModelReply:
         """Return the model's answer, or raise ModelError."""
         _silence_sdk_logs()
-        responses: list[httpx2.Response] = []
+        exchange = _Exchange()
         malformed = False
         answer = None
         try:
-            with _without_pydantic_warnings(), self._connect(responses) as sdk:
-                answer = sdk.messages.parse(
+            with _without_pydantic_warnings(), self._connect(exchange) as sdk:
+                message = sdk.messages.parse(
                     model=MODEL,
                     max_tokens=MAX_OUTPUT_TOKENS,
                     system=INSTRUCTIONS,
                     messages=[{"role": "user", "content": _mark_text(text)}],
                     output_config={"effort": EFFORT},
                     output_format=ModelAnswer,
-                ).parsed_output
+                )
+                if sum(block.type == "text" for block in message.content) == 1:
+                    answer = message.parsed_output
         except anthropic.AnthropicError as error:
-            kind, message = _explain(error)
-            raise _error(kind, message, responses) from None  # the cause can hold the text
+            kind, message = _explain(error, exchange.may_be_sent)
+            raise exchange.error(kind, message) from None  # the cause can hold the text
         except (ValueError, TypeError, AttributeError):
             # Pydantic and JSON errors are ValueErrors. The SDK raises the others if the reply is
             # not a message at all.
             malformed = True
 
-        body = _read_body(responses)
-        stop_reason = body.get("stop_reason")
+        stop_reason = exchange.body.get("stop_reason")
         # The stop reason comes first: it explains why an answer could not be parsed.
         if stop_reason == "refusal":
-            raise _error("declined", "The AI declined to read this request.", responses)
+            raise exchange.error("declined", "The AI declined to read this request.")
         if stop_reason == "max_tokens":
             message = (
                 "The AI's answer was cut off, because it was too long. Split the request into "
                 "smaller ones."
             )
-            raise _error("cut_off", message, responses)
+            raise exchange.error("cut_off", message)
         if malformed and stop_reason in (None, "end_turn"):
             message = "The AI's answer is unusable: it was cut off or malformed. Please try again."
-            raise _error("unusable", message, responses)
+            raise exchange.error("unusable", message)
         if stop_reason != "end_turn" or not isinstance(answer, ModelAnswer):
-            message = "The AI's answer is unusable: it is not complete. Please try again."
-            raise _error("unusable", message, responses)
+            message = (
+                "The AI's answer is unusable: it is not one complete answer. Please try again."
+            )
+            raise exchange.error("unusable", message)
 
-        reply = ModelReply(answer, _read_usage(body), _read_request_id(responses))
+        reply = ModelReply(answer, exchange.usage, exchange.request_id)
         logger.info("The model answered: %s", reply.usage)
         return reply
 
-    def _connect(self, responses: list[httpx2.Response]) -> anthropic.Anthropic:
-        """Make an SDK client that collects each response, and that ignores the environment.
+    def _connect(self, exchange: _Exchange) -> anthropic.Anthropic:
+        """Make an SDK client that reports each attempt, and that ignores the environment.
 
         The key and the address are given, so the SDK does not look for others. A redirect could
         take the text to another address, so none is followed. A proxy from the environment is
@@ -142,7 +210,7 @@ class AnthropicClient:
         """
         http_client = anthropic.DefaultHttpxClient(
             follow_redirects=False,
-            event_hooks={"response": [responses.append]},
+            event_hooks={"response": [exchange.receive]},
             **self._transport_options,
         )
         with _without_custom_headers():
@@ -152,8 +220,23 @@ class AnthropicClient:
                 timeout=TIMEOUT_SECONDS,
                 max_retries=MAX_RETRIES,
                 http_client=http_client,
+                middleware=[exchange.attempt],
                 open_telemetry={"traces": False, "propagation": False},
             )
+
+
+def _requested_wait(headers: httpx2.Headers) -> float:
+    """Return the seconds to wait before a new try, read in the same way as the SDK does."""
+    for name, unit in (("retry-after-ms", 1000), ("retry-after", 1)):
+        try:
+            return float(headers[name]) / unit
+        except (KeyError, ValueError):
+            continue
+    try:
+        date = email.utils.parsedate_tz(headers.get("retry-after"))
+        return 0 if date is None else email.utils.mktime_tz(date) - time.time()
+    except (ValueError, OverflowError):  # an impossible date, on which the SDK would fail
+        return math.inf
 
 
 def _mark_text(text: str) -> str:
@@ -188,7 +271,7 @@ def _without_custom_headers() -> Iterator[None]:
                 os.environ[_HEADERS_VARIABLE] = headers
 
 
-def _explain(error: anthropic.AnthropicError) -> tuple[ErrorKind, str]:
+def _explain(error: anthropic.AnthropicError, may_be_sent: bool) -> tuple[ErrorKind, str]:
     match error:
         case anthropic.AuthenticationError():
             return "key_refused", "Anthropic did not accept the API key. Check ANTHROPIC_API_KEY."
@@ -215,6 +298,11 @@ def _explain(error: anthropic.AnthropicError) -> tuple[ErrorKind, str]:
                 "There was no answer in time. The text may have been sent and charged. "
                 "Try again later."
             )
+        case anthropic.APIConnectionError() if may_be_sent:
+            return "no_connection", (
+                f"The connection to Anthropic's service ({API_HOST}) was lost. The text may have "
+                "been sent and charged. Check the network connection and try again."
+            )
         case anthropic.APIConnectionError():
             return "no_connection", (
                 f"Anthropic's service ({API_HOST}) could not be reached. Check the network "
@@ -222,29 +310,3 @@ def _explain(error: anthropic.AnthropicError) -> tuple[ErrorKind, str]:
             )
         case _:
             return "unusable", "The AI's answer is unusable. Please try again."
-
-
-def _error(kind: ErrorKind, message: str, responses: list[httpx2.Response]) -> ModelError:
-    usage = _read_usage(_read_body(responses))
-    return ModelError(kind, message, usage, _read_request_id(responses))
-
-
-def _read_request_id(responses: list[httpx2.Response]) -> str | None:
-    return responses[-1].headers.get("request-id") if responses else None
-
-
-def _read_body(responses: list[httpx2.Response]) -> dict:
-    """Return the last response as JSON. The SDK drops it if it cannot parse the answer."""
-    try:
-        body = responses[-1].json() if responses else None
-    except (ValueError, RuntimeError):  # not JSON, or not received completely
-        return {}
-    return body if isinstance(body, dict) else {}
-
-
-def _read_usage(body: dict) -> Usage | None:
-    usage = body.get("usage")
-    if not isinstance(usage, dict):
-        return None
-    tokens = (usage.get("input_tokens"), usage.get("output_tokens"))
-    return Usage(*tokens) if all(type(count) is int for count in tokens) else None

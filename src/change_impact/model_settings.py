@@ -8,6 +8,7 @@ EFFORT = "medium"
 MAX_OUTPUT_TOKENS = 16_000  # thinking counts too
 TIMEOUT_SECONDS = 180
 MAX_RETRIES = 1
+MAX_WAIT_SECONDS = 10  # before the retry; if the service asks for more, there is no retry
 
 API_HOST = "api.anthropic.com"
 RETENTION_DAYS = 30

@@ -1,15 +1,17 @@
 """The Anthropic client, through the real SDK with a stubbed transport (R5, R6, AC7.4, AC10.1)."""
 
+import email.utils
 import json
 import logging
 import os
 import re
 import socket
+import time
 
 import httpx2
 import pytest
 from anthropic._utils._logs import setup_logging
-from sample_answers import ECR_001, USAGE, request_text
+from sample_answers import ECR_001, USAGE, answer, request_text
 
 from change_impact.anthropic_client import INSTRUCTIONS, AnthropicClient
 from change_impact.model_answer import ModelAnswer
@@ -38,6 +40,8 @@ class Service:
 
     def __init__(self):
         self.requests = []
+        self.waits = []
+        """The seconds that the SDK asked to sleep before its retries."""
         self.replies = []
 
     def answer(self, *replies):
@@ -59,8 +63,9 @@ class Service:
 
 @pytest.fixture
 def service(monkeypatch):
-    monkeypatch.setattr("time.sleep", lambda _: None)  # the SDK waits before it tries again
-    return Service()
+    service = Service()
+    monkeypatch.setattr("time.sleep", service.waits.append)
+    return service
 
 
 @pytest.fixture
@@ -185,6 +190,51 @@ def test_ac6_4_to_ac6_8_status_errors(service, fail, code, kind, words):
     assert len(service.requests) == (2 if code == 429 or code >= 500 else 1)
 
 
+def in_seconds(seconds):
+    return email.utils.formatdate(time.time() + seconds, usegmt=True)
+
+
+@pytest.mark.parametrize("code", [429, 503, 529])
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"retry-after": "11"},
+        {"retry-after": "432000"},
+        {"retry-after": "inf"},
+        {"retry-after-ms": "10001"},
+        {"retry-after-ms": "3600000", "retry-after": "1"},
+        {"retry-after-ms": "soon", "retry-after": "3600"},
+        {"retry-after": in_seconds(3600)},
+        {"retry-after": "Fri, 31 Dec 999999 23:59:59 GMT"},
+        {"retry-after": "3600", "x-should-retry": "true"},
+    ],
+)
+def test_ac6_18_a_long_wait_gives_the_error_at_once(service, fail, code, headers):
+    error = fail(status(code, **headers))
+    assert error.kind == ("limit_reached" if code == 429 else "service_problem")
+    assert error.request_id == "req_2"
+    assert service.waits == []
+    assert len(service.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("headers", "shortest", "longest"),
+    [
+        ({}, 0, 1),
+        ({"retry-after": "10"}, 10, 10),
+        ({"retry-after-ms": "2500", "retry-after": "3600"}, 2.5, 2.5),
+        ({"retry-after": in_seconds(-60)}, 0, 1),
+        ({"retry-after": "soon"}, 0, 1),
+        ({"retry-after": "nan"}, 0, 1),
+    ],
+)
+def test_ac6_18_a_short_wait_is_kept(service, read, headers, shortest, longest):
+    service.answer(status(429, **headers), message())
+    assert read().usage == USAGE
+    [wait] = service.waits
+    assert shortest <= wait <= longest
+
+
 @pytest.mark.parametrize(
     ("problem", "kind", "words"),
     [
@@ -197,6 +247,71 @@ def test_ac6_9_and_ac6_10_no_answer(service, fail, problem, kind, words):
     assert error.kind == kind
     assert words in error.message
     assert len(service.requests) == 2  # one retry
+
+
+SENT = "may have been sent and charged"
+
+
+@pytest.mark.parametrize(
+    "problems",
+    [
+        [httpx2.ReadError("x")],
+        [httpx2.WriteError("x")],
+        [httpx2.RemoteProtocolError("x")],
+        [httpx2.ReadTimeout("x"), httpx2.ConnectError("x")],
+        [httpx2.ReadError("x"), httpx2.ConnectError("x")],
+        [status(500), httpx2.ConnectError("x")],
+        [httpx2.ConnectError("x"), httpx2.ReadError("x")],
+    ],
+)
+def test_ac6_10_a_lost_connection_may_have_sent_the_text(fail, problems):
+    error = fail(*problems)
+    assert error.kind == "no_connection"
+    assert SENT in error.message
+    assert "Check the network" in error.message
+
+
+@pytest.mark.parametrize(
+    "problems",
+    [
+        [httpx2.ConnectError("x")],
+        [httpx2.ProxyError("x")],
+        [httpx2.ConnectTimeout("x"), httpx2.ConnectError("x")],
+    ],
+)
+def test_ac6_10_without_a_connection_nothing_was_sent(fail, problems):
+    error = fail(*problems)
+    assert "could not be reached" in error.message
+    assert SENT not in error.message
+
+
+@pytest.mark.parametrize("problem", [httpx2.ReadTimeout("x"), httpx2.ConnectError("x")])
+def test_ac6_16_nothing_of_an_earlier_attempt_is_shown(fail, problem):
+    earlier = httpx2.Response(500, json=message(), headers={"request-id": "req_old"})
+    error = fail(earlier, problem)
+    assert (error.request_id, error.usage) == (None, None)
+
+
+def test_ac6_16_the_last_response_counts(fail):
+    error = fail(httpx2.Response(500, json=message(), headers={"request-id": "old"}), status(500))
+    assert (error.request_id, error.usage) == ("req_2", None)
+
+
+def blocks(*texts):
+    return [{"type": "text", "text": text} for text in texts]
+
+
+def test_ac6_15_only_one_text_block_is_usable(service, read, fail):
+    empty = json.dumps(answer())
+    full = json.dumps(ECR_001)
+    for texts in ([empty, full], [full, full], [full, "WB-4201"], []):
+        error = fail(message() | {"content": blocks(*texts)})
+        assert error.kind == "unusable"
+        assert "try again" in error.message
+        assert error.usage == USAGE
+    thinking = {"type": "thinking", "thinking": "", "signature": "x"}
+    service.answer(message() | {"content": [thinking, *blocks(full)]})
+    assert read().answer == ModelAnswer.model_validate(ECR_001)
 
 
 @pytest.mark.parametrize(

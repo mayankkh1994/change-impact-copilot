@@ -20,9 +20,9 @@ _wmi.exec_query = record
 """
 USE_CLIENT = """
 import httpx2
-from change_impact.anthropic_client import AnthropicClient
+from change_impact.anthropic_client import AnthropicClient, _Exchange
 from change_impact.model_client import ModelError
-AnthropicClient("fake-key-for-tests")._connect([]).close()  # with the real transport, unused
+AnthropicClient("fake-key-for-tests")._connect(_Exchange()).close()  # not used
 stub = httpx2.MockTransport(lambda request: httpx2.Response(401))
 try:
     AnthropicClient("fake-key-for-tests", stub).read("synthetic text")
