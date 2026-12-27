@@ -1,9 +1,11 @@
-Stage: IMPLEMENTING
+Stage: REVIEW
 Spec approved: yes, 2026-12-27, by the orchestrator under the owner's "Merges only" choice
 Branch: feature/006-github-checks (from feature/005-web-page)
-Review round: 0
+Review round: 1
 
 Log:
 - 2026-12-27 SPEC: request sent to requirement-analyst while feature 003 is being built; owner asked to continue with the remaining features until the app works
 - 2026-12-27 APPROVED: spec READY, no blocking question; its assumptions go to the owner at gate 2; the branch must be pushed before the merge gate, because the checks only run on GitHub
 - 2026-12-27 IMPLEMENTING: built in a separate copy while the last small points of 005 are fixed
+- 2026-12-27 T1 to T3 built. The implementer reports: installation from the list works, also in a fresh clone; a missing or different package fails; 1392 tests pass in 217 s without the performance tests; ruff and pip-audit pass, and each fails with a deliberate problem; a wrong checksum stops the download step. The orchestrator ran gitleaks, which finds an added and removed secret without showing it. T4 needs the pushed branch
+- 2026-12-27 REVIEW: review round 1 started, before the push, because the workflow runs with the owner's account
