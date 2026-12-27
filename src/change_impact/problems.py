@@ -57,10 +57,15 @@ class Problem:
     row: int | None = None
     column: str | None = None
 
-    def __str__(self) -> str:
+    @property
+    def place(self) -> str:
+        """The file, row and column, safe to display."""
         place = f"{FILE_LABELS[self.kind]} file {escape_text(self.file_name)}"
         if self.row is not None:
             place += f", row {self.row}"
         if self.column is not None:
             place += f", column {self.column}"
-        return f"{place}: {self.message}"
+        return place
+
+    def __str__(self) -> str:
+        return f"{self.place}: {self.message}"

@@ -1,6 +1,7 @@
 """Runs every check on the three files and collects the results."""
 
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from change_impact.bom_structure import check_structure
@@ -50,16 +51,22 @@ class ValidatedFiles:
 
 
 def validate_files(
-    parts_path: PathLike, bom_path: PathLike, documents_path: PathLike
+    parts_path: PathLike,
+    bom_path: PathLike,
+    documents_path: PathLike,
+    display_names: Sequence[str] | None = None,
 ) -> ValidatedFiles:
+    """Check the files. `display_names` replace the names in the paths, in the same order."""
     errors: list[Problem] = []
     warnings: list[Problem] = []
     notes: list[str] = []
     files: list[InputFile] = []
     complete: list[bool] = []
 
-    for path, file_format in ((parts_path, PARTS), (bom_path, BOM), (documents_path, DOCUMENTS)):
-        content = read_file(path, file_format)
+    paths = (parts_path, bom_path, documents_path)
+    names = display_names or (None, None, None)
+    for path, name, file_format in zip(paths, names, (PARTS, BOM, DOCUMENTS), strict=True):
+        content = read_file(path, file_format, name)
         rows, value_errors = check_values(content.rows, file_format, content.name)
         errors += content.errors + value_errors
         warnings += content.warnings

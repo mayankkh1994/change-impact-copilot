@@ -1,6 +1,7 @@
 """The import itself, independent of the command line so a web page can use it too."""
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from change_impact.problems import Problem
@@ -23,15 +24,20 @@ class ImportResult:
 
 
 def import_files(
-    parts_path: PathLike, bom_path: PathLike, documents_path: PathLike, database: PathLike
+    parts_path: PathLike,
+    bom_path: PathLike,
+    documents_path: PathLike,
+    database: PathLike,
+    display_names: Sequence[str] | None = None,
 ) -> ImportResult:
     """Check three files and save them as a new import, or save nothing.
 
+    `display_names` are shown and saved in place of the names in the paths, in the same order.
     Raise StorageError if the database cannot be used.
     """
     try:
         check_database(database)  # before the files, which can take a while to check
-        files = validate_files(parts_path, bom_path, documents_path)
+        files = validate_files(parts_path, bom_path, documents_path, display_names)
         saved = None if files.errors else save_import(database, files)
     except StorageError as error:
         logger.info("Import failed: %s", type(error).__name__)

@@ -28,9 +28,13 @@ class FileContent:
         return not self.errors
 
 
-def read_file(path: str | os.PathLike[str], file_format: FileFormat) -> FileContent:
+def read_file(
+    path: str | os.PathLike[str], file_format: FileFormat, display_name: str | None = None
+) -> FileContent:
+    """Read the file. `display_name` is shown and stored in place of the name in the path."""
+    name = Path(path).name if display_name is None else display_name
     # Only for display. A name that is not valid Unicode could not be stored or printed.
-    name = Path(path).name.encode("utf-8", "backslashreplace").decode("utf-8")
+    name = name.encode("utf-8", "backslashreplace").decode("utf-8")
     content = FileContent(name=name)
 
     def fail(message: str, row: int | None = None) -> None:

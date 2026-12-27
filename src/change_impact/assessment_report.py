@@ -4,7 +4,7 @@ The parts that people read first come first; the full lists follow. Everything t
 from the data, the request or the AI goes through `code_span`, or was checked by code before.
 """
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from itertools import groupby
 
 from change_impact.assessment import (
@@ -23,6 +23,9 @@ from change_impact.model_answer import Fact, RequestChange
 from change_impact.request_reader import OpenQuestion
 from change_impact.storage import Document, Part
 from change_impact.summary_wording import fill_marks
+
+Show = Callable[[str], str]
+"""Makes text from the data, the request or the AI safe for the format of the document."""
 
 END_MARK = "End of the draft assessment"
 
@@ -118,11 +121,11 @@ def _describe_changes(assessment: Assessment) -> Iterator[str]:
         if not reading.changes:
             yield "No change was found in the request."
         for change in reading.changes:
-            yield f"- Change {change.number}: {_describe_requested_change(change)}"
+            yield f"- Change {change.number}: {describe_requested_change(change)}"
             yield from _describe_evidence(change)
     else:
         for change in impact.changes:
-            yield f"- Change {change.number}: {_describe_change(change)}"
+            yield f"- Change {change.number}: {describe_change(change)}"
 
     if impact is not None:
         for label, parts in (
@@ -150,45 +153,52 @@ def _describe_changes(assessment: Assessment) -> Iterator[str]:
         yield "- Effectivity: not given"
         yield f"- Existing stock: not given{', and not needed to add a part' if only_adds else ''}"
         return
-    yield f"- Reason: {_describe_fact(reading.reason)}"
-    yield f"- Effectivity: {_describe_fact(reading.effectivity)}"
-    yield f"- Existing stock: {_describe_fact(reading.existing_stock)}"
+    yield f"- Reason: {describe_fact(reading.reason)}"
+    yield f"- Effectivity: {describe_fact(reading.effectivity)}"
+    yield f"- Existing stock: {describe_fact(reading.existing_stock)}"
 
 
-def _describe_change(change: NumberedChange) -> str:
-    replacement = None if change.replacement is None else code_span(change.replacement)
+def describe_change(change: NumberedChange, show: Show = code_span) -> str:
+    """Return the change as one phrase. `show` makes a part number safe for the format."""
+    replacement = None if change.replacement is None else show(change.replacement)
     place = "everywhere the part is used"
     if change.assembly is not None:
-        place = f"{assembly_word(change.kind)} {code_span(change.assembly)}"
-    return _join_change(change.kind, code_span(change.part), replacement, place)
+        place = f"{assembly_word(change.kind)} {show(change.assembly)}"
+    return _join_change(change.kind, show(change.part), replacement, place)
 
 
-def _describe_requested_change(change: RequestChange) -> str:
+def describe_requested_change(change: RequestChange, show: Show = code_span) -> str:
+    """Return a change that was read from a request, as `describe_change` does."""
     word = assembly_word(change.kind)
     status = change.assembly.status
     if status == "stated":
-        place = f"{word} {code_span(change.assembly.part_number)}"
+        place = f"{word} {show(change.assembly.part_number)}"
     elif status == "everywhere" or (change.kind == "revise" and status == "not_stated"):
         place = "everywhere the part is used"
     else:
         place = f"{word} an {_UNKNOWN[status]} assembly"
-    replacement = _name_part(change.replacement) if change.kind == "replace" else None
-    return _join_change(change.kind, _name_part(change.part), replacement, place)
+    replacement = _name_part(change.replacement, show) if change.kind == "replace" else None
+    return _join_change(change.kind, _name_part(change.part, show), replacement, place)
 
 
 def _join_change(kind: str, part: str, replacement: str | None, place: str) -> str:
     return f"{kind} {part}{f' with {replacement}' if replacement else ''} {place}"
 
 
-def _name_part(fact: Fact) -> str:
+def _name_part(fact: Fact, show: Show) -> str:
     if fact.status == "stated":
-        return code_span(fact.part_number)
+        return show(fact.part_number)
     return f"an {_UNKNOWN[fact.status]} part"
 
 
 def _describe_evidence(change: RequestChange) -> Iterator[str]:
-    """Show the quote of the change, and those of its parts that are somewhere else."""
-    yield f"  - The request says {_show_quote(change.quote)}"
+    yield f"  - The request says {show_quote(change.quote)}"
+    for label, quote in list_other_evidence(change):
+        yield f"  - {label}: the request says {show_quote(quote)}"
+
+
+def list_other_evidence(change: RequestChange) -> Iterator[tuple[str, Quote]]:
+    """Return the quotes of the parts that are not in the quote of the change, with a label."""
     shown = str(change.quote)
     for label, fact in (
         ("Part", change.part),
@@ -196,18 +206,19 @@ def _describe_evidence(change: RequestChange) -> Iterator[str]:
         ("Assembly", change.assembly),
     ):
         if fact.quote is not None and str(fact.quote)[1:-1] not in shown:
-            yield f"  - {label}: the request says {_show_quote(fact.quote)}"
+            yield label, fact.quote
 
 
-def _describe_fact(fact: Fact) -> str:
+def describe_fact(fact: Fact, show: Show = code_span) -> str:
+    """Return what the request says about the whole change. `show` is for the quote."""
     if fact.quote is None:
         return "unclear" if fact.status == "unclear" else "not stated in the request"
     prefix = "unclear, " if fact.status == "unclear" else ""
-    return f"{prefix}{_show_quote(fact.quote)}"
+    return f"{prefix}{show_quote(fact.quote, show)}"
 
 
-def _show_quote(quote: Quote) -> str:
-    return f"{code_span(str(quote))} ({quote.lines})"
+def show_quote(quote: Quote, show: Show = code_span) -> str:
+    return f"{show(str(quote))} ({quote.lines})"
 
 
 def _describe_questions(questions: tuple[OpenQuestion, ...]) -> Iterator[str]:
