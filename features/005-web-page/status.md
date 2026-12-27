@@ -1,4 +1,4 @@
-Stage: REVIEW
+Stage: PASSED REVIEW, fixing 5 MINOR and 5 browser points before gate 2
 Spec approved: yes, 2026-12-27, by the orchestrator under the owner's "Merges only" choice
 Branch: feature/005-web-page (from feature/004-draft-assessment)
 Review round: 1
@@ -9,3 +9,4 @@ Log:
 - 2026-12-27 IMPLEMENTING: 004 is built and in review round 2 on a separate copy; sent to implementer. Fixes from that review are merged into this branch later
 - 2026-12-27 REVIEW: built, and merged with the last fixes of 004 at 3c5ef59; all 1398 tests, ruff, pip-audit and gitleaks pass in the own run of the orchestrator; review round 1 and the manual browser check started. Live check NOT RUN
 - 2026-12-27 Manual browser check: all 12 steps PASS, 5 small wording and layout points to improve; see review/browser-check.md
+- 2026-12-27 PASSED REVIEW: round 1 PASS with 5 MINOR, see review/round-1.md; sent to the implementer with the 5 points of the browser check
