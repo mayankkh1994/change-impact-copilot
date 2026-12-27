@@ -1,5 +1,7 @@
 """Shared helpers. All data here is synthetic."""
 
+import os
+import socket
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -56,6 +58,28 @@ def product(links, documents=(), states=None, more_parts=()):
             for number, *parts in sorted(documents)
         ],
     )
+
+
+@pytest.fixture(autouse=True)
+def no_network():
+    """Fail every test that tries to use the network, even if the code hides the error (AC10.1).
+
+    A key or an SDK setting of the person who runs the tests is also hidden.
+    """
+    attempts = []
+
+    def refuse(*arguments, **_):
+        attempts.append(arguments[-1:])
+        raise OSError("tests must not use the network")
+
+    with pytest.MonkeyPatch.context() as patch:
+        for name in [name for name in os.environ if name.upper().startswith("ANTHROPIC_")]:
+            patch.delenv(name)
+        patch.setattr(socket.socket, "connect", refuse)
+        patch.setattr(socket.socket, "connect_ex", refuse)
+        patch.setattr(socket, "getaddrinfo", refuse)
+        yield attempts
+    assert not attempts, "the test tried to use the network"
 
 
 @pytest.fixture(scope="session")
