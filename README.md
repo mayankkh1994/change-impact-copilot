@@ -114,7 +114,7 @@ python -m change_impact assess --request sample-data/change-requests/ECR-001.md 
 
 If the request is too unclear to find the impact, you still get a document. Its title says that it is incomplete, and it lists the questions for the requester.
 
-**Saving.** `--output` always makes a new file. It never overwrites one, because that could hold your edits: choose another name instead. Without `--output`, the document is printed.
+**Saving.** `--output` always makes a new file. It never overwrites one, because that could hold your edits: choose another name instead. Without `--output`, the document is printed. To keep it, use `--output` and not `>`: Windows PowerShell changes special characters such as `°` and `Ω` when it redirects output.
 
 **A paragraph worded by AI (optional).** With `--ai-summary`, an AI model adds one paragraph below the fixed summary. The rest of the document stays the same. The command first shows exactly what it will send, and asks:
 
