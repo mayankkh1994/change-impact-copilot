@@ -10,7 +10,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from conftest import SAMPLE_DATA
+from conftest import SAMPLE_DATA, link, part
 from markdown_view import entries
 from sample_answers import (
     ECR_001,
@@ -125,6 +125,72 @@ def test_ac9_1_saving(assess):
     assert content.startswith(b"# Draft")
     assert b"\r" not in content
     assert content.decode() == assess(*CHANGE).out
+
+
+@pytest.fixture
+def run_process(run_import, make_files):
+    """Run a command in a real process whose standard output is a pipe with Windows-1252."""
+    description = "Sensor 125\u00b0C 10\u00b5F 4\u03a9 \u4e2d"
+    parts = [part("TOP", description=description), part("LOW")]
+    files = make_files(parts=parts, bom=[link("TOP", "LOW")], documents=[])
+    assert run_import(files).code == 0
+
+    def run_command(*options, **settings):
+        command = [sys.executable, "-m", "change_impact", *options]
+        environment = os.environ | {"PYTHONUTF8": "0", "PYTHONIOENCODING": "cp1252"} | settings
+        return subprocess.run(command, capture_output=True, env=environment)
+
+    run_command.description = description
+    return run_command
+
+
+def test_ac9_1_redirected_output_has_the_bytes_of_the_file(run_process):
+    options = ["assess", "--revise", "LOW"]
+    assert run_process(*options, "--output", OUTPUT).returncode == 0
+    printed = run_process(*options)
+    assert (printed.returncode, printed.stderr) == (0, b"")
+    assert f"`{run_process.description}`".encode() in printed.stdout
+    assert printed.stdout == OUTPUT.read_bytes()
+
+    long_name = "x" * 300 + ".md"  # it passes the check, but the system refuses it
+    failed = run_process(*options, "--output", long_name)
+    assert failed.returncode == 1
+    assert b"could not be written" in failed.stderr
+    assert failed.stdout == printed.stdout
+
+
+def test_ac11_3_the_output_of_other_commands_stays_as_it_was(run_process):
+    printed = run_process("impact", "--revise", "LOW").stdout
+    assert "Sensor 125\u00b0C 10\u00b5F 4\\u03a9".encode("cp1252") in printed
+    assert printed.count(os.linesep.encode()) == printed.count(b"\n")
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("HTTPS_PROXY", "socks5://user:hidden-word@127.0.0.1:9"),
+        ("HTTPS_PROXY", "ftp://user:hidden-word@127.0.0.1:9"),
+        ("SSL_CERT_FILE", "missing.pem"),
+    ],
+)
+def test_ac7_6_a_connection_that_cannot_be_set_up(run_process, name, value):
+    settings = {name: value, "ANTHROPIC_API_KEY": KEY}
+    options = ["assess", "--revise", "LOW"]
+    result = run_process(*options, "--ai-summary", "--yes", **settings)
+    assert result.returncode == 0
+    assert result.stdout == run_process(*options).stdout
+    warning = result.stderr.decode().splitlines()[-1]
+    assert warning.startswith("Warning: The connection to Anthropic's service")
+    assert "nothing was sent" in warning
+    assert "hidden-word" not in result.stderr.decode()
+
+    file = REQUESTS / "ECR-001.md"
+    for command in (["read", file, "--yes"], ["assess", "--request", file, "--yes"]):
+        result = run_process(*command, **settings)
+        assert (result.returncode, result.stdout) == (1, b"")
+        error = result.stderr.decode().splitlines()[-1]
+        assert error.startswith("Error: The connection to Anthropic's service")
+        assert "hidden-word" not in result.stderr.decode()
 
 
 @pytest.mark.parametrize(

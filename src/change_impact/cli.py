@@ -224,6 +224,14 @@ def _print_error(message: str) -> None:
     print(f"Error: {message}", file=sys.stderr)
 
 
+def _write_document(text: str) -> None:
+    """Write a document to standard output, with the bytes of a saved one if it is redirected."""
+    stream = sys.stdout
+    if isinstance(stream, io.TextIOWrapper) and not stream.isatty():
+        stream.reconfigure(encoding="utf-8", newline="\n")
+    _write_output(text)
+
+
 def _write_output(text: str, note: str = "") -> None:
     """Write a result to standard output, now, so that a failure is reported here.
 
@@ -362,13 +370,13 @@ def _run_assess(args: argparse.Namespace) -> int:
 
     document = describe_assessment(assessment)
     if args.output is None:
-        _write_output(document)
+        _write_document(document)
         return 0
     try:
         save_new_file(args.output, document)
     except OutputFileError as error:
         _print_error(f"{error} The assessment is written to standard output instead.")
-        _write_output(document)  # it may have been paid for
+        _write_document(document)  # it may have been paid for
         return 1
     message = f"Saved the draft assessment as {escape_text(args.output)}."
     _write_output(f"{message}\n", note=message)
