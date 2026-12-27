@@ -26,8 +26,8 @@ def test_ac10_2_everything_as_expected(check):
     code, out, err, texts = check(ECR_001, ECR_002, ECR_003)
     assert code == 0
     assert texts == [request_text(name) for name in live_check.REQUESTS]
-    assert "of the 3 files" in out
-    assert "usually about $0.15, at most about $2.50" in out
+    assert "of the 3 files" in err
+    assert "usually about $0.15, at most about $2.50" in err
     assert out.count("as expected") == 3
     assert "All requests: Tokens used: 7,500 input, 6,000 output. Estimated cost: $0.150." in out
     assert "Type y or yes" in err
@@ -54,8 +54,8 @@ def test_ac10_2_every_difference_is_printed(check):
 )
 def test_ac10_2_nothing_is_sent_without_agreement(check, terminal, expected):
     code, out, err, texts = check(terminal=terminal)
-    assert (code, texts) == (expected, [])
-    assert "Nothing was sent" in out + err
+    assert (code, out, texts) == (expected, "", [])
+    assert "Nothing was sent" in err
 
 
 def test_ac10_2_interrupted_while_sending(check):

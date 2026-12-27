@@ -253,13 +253,14 @@ def _run_read(args: argparse.Namespace) -> int:
 
     print(describe_sending([text]), file=sys.stderr)
     if not args.yes:
-        if not can_ask():
+        agreed = ask_to_send()
+        if agreed is None:
             _print_error(
-                "Nothing was sent, because there is no terminal to ask for your agreement. "
-                "Use --yes to agree without being asked."
+                "Nothing was sent, because there is no terminal where you can answer the "
+                "question. Use --yes to agree without being asked."
             )
             return 1
-        if not ask_to_send():
+        if not agreed:
             print("Nothing was sent.", file=sys.stderr)
             return 1
 
@@ -276,15 +277,17 @@ def _run_read(args: argparse.Namespace) -> int:
     return 0
 
 
-def can_ask() -> bool:
-    """Whether a person can answer a question."""
-    return sys.stdin is not None and sys.stdin.isatty()
+def ask_to_send() -> bool | None:
+    """Return whether the user agrees, or None if there is no terminal where they can answer.
 
-
-def ask_to_send() -> bool:
-    """Ask on standard error, because standard output is for results."""
+    This asks on standard error, because standard output is for results.
+    """
+    if sys.stdin is None or not sys.stdin.isatty():
+        return None
     print("Send it? Type y or yes to agree: ", end="", file=sys.stderr, flush=True)
-    return sys.stdin.readline().strip() in ("y", "yes")
+    reply = sys.stdin.readline()
+    # Windows calls the empty device NUL a terminal. It gives no reply at all, not even a line end.
+    return reply.strip() in ("y", "yes") if reply else None
 
 
 def _read_data(path: str, task: str) -> ImportData | None:

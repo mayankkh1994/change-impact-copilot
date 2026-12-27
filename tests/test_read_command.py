@@ -117,7 +117,7 @@ def test_ac5_2_agreement(read, model, reply):
     assert QUESTION not in result.out
 
 
-@pytest.mark.parametrize("reply", ["", "\n", "n\n", "no\n", "yess\n", "y y\n", "1\n"])
+@pytest.mark.parametrize("reply", ["\n", "n\n", "no\n", "yess\n", "y y\n", "1\n"])
 def test_ac5_2_anything_else_sends_nothing(read, model, reply):
     result = read(terminal=Terminal(reply))
     assert (result.code, result.out) == (1, "")
@@ -126,9 +126,11 @@ def test_ac5_2_anything_else_sends_nothing(read, model, reply):
 
 
 def test_ac5_3_no_terminal(read, model, monkeypatch):
-    result = read()
-    assert (result.code, result.out, model.texts) == (1, "", [])
-    assert "Use --yes" in result.err
+    # The second one is the device NUL on Windows: it claims to be a terminal, but is empty.
+    for terminal in (Terminal("yes\n", is_terminal=False), Terminal("")):
+        result = read(terminal=terminal)
+        assert (result.code, result.out, model.texts) == (1, "", [])
+        assert "Use --yes" in result.err
     monkeypatch.setattr("sys.stdin", None)
     assert main(["read", str(REQUESTS / "ECR-001.md")]) == 1
     assert model.texts == []

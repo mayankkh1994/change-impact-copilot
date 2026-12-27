@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 from change_impact.api_key import ApiKeyError, find_api_key
-from change_impact.cli import EXIT_CANCELLED, ask_to_send, can_ask
+from change_impact.cli import EXIT_CANCELLED, ask_to_send
 from change_impact.model_client import ModelClient, Usage
 from change_impact.model_settings import describe_sending
 from change_impact.request_file import read_request_file
@@ -102,12 +102,11 @@ def main(client: ModelClient | None = None) -> int:
             from change_impact.anthropic_client import AnthropicClient
 
             client = AnthropicClient(find_api_key())
-        print(describe_sending(list(texts.values())))
-        if not can_ask():
-            print("Nothing was sent: run this in a terminal, where it can ask you first.")
-            return 1
-        if not ask_to_send():
-            print("Nothing was sent.")
+        print(describe_sending(list(texts.values())), file=sys.stderr)
+        agreed = ask_to_send()
+        if not agreed:
+            advice = " Run this in a terminal, where it can ask you." if agreed is None else ""
+            print(f"Nothing was sent.{advice}", file=sys.stderr)
             return 1
         sending = True
         return 0 if check_requests(texts, client) else 1
