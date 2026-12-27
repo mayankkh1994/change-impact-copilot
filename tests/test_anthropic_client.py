@@ -16,6 +16,8 @@ from sample_answers import ECR_001, USAGE, answer, request_text
 from change_impact.anthropic_client import INSTRUCTIONS, AnthropicClient
 from change_impact.model_answer import ModelAnswer
 from change_impact.model_client import ModelError
+from change_impact.summary_wording import INSTRUCTIONS as SUMMARY_INSTRUCTIONS
+from change_impact.summary_wording import SummaryAnswer
 
 KEY = "fake-key-for-tests"
 TEXT = request_text("ECR-001")
@@ -397,6 +399,60 @@ def test_the_error_does_not_keep_the_text(fail):
     error = fail(status(401))
     assert error.__cause__ is None
     assert error.__suppress_context__
+
+
+FACTS = "F1: revise PK-6001 everywhere the part is used\nF2: 1 open question"
+
+
+@pytest.fixture
+def word(service):
+    client = AnthropicClient(KEY, httpx2.MockTransport(service))
+    return lambda: client.word_summary(FACTS)
+
+
+def test_004_ac7_3_the_summary_call_sends_only_the_facts(service, word):
+    service.answer(message(json.dumps({"text": "To [F1], with [F2]."})))
+    reply = word()
+    assert reply.answer == SummaryAnswer(text="To [F1], with [F2].")
+    assert (reply.usage, reply.request_id) == (USAGE, "req_1")
+    [request] = service.requests
+    assert str(request.url) == "https://api.anthropic.com/v1/messages"
+    body = service.body
+    assert body.keys() == {"model", "max_tokens", "system", "messages", "output_config"}
+    assert (body["model"], body["max_tokens"]) == ("claude-opus-5-6", 4_000)
+    assert body["system"] == SUMMARY_INSTRUCTIONS
+    assert body["output_config"]["effort"] == "low"
+    schema = body["output_config"]["format"]["schema"]
+    assert schema["properties"].keys() == {"text"}
+    assert schema["additionalProperties"] is False
+    [sent] = body["messages"]
+    assert re.fullmatch(
+        r"<(facts_[0-9a-f]{16})>\n" + re.escape(FACTS) + r"\n</\1>", sent["content"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("reply", "kind", "words"),
+    [
+        (message('{"text": "x", "approved": true}'), "unusable", "again"),  # 004 AC8.6
+        (message("{}"), "unusable", "again"),
+        (message("", "refusal"), "declined", "declined to word these facts"),
+        (message("{", "max_tokens"), "cut_off", "cut off"),
+        (status(401), "key_refused", "API key"),
+        (status(500), "service_problem", "status 500"),
+        (httpx2.ReadTimeout("x"), "timeout", "The facts may have been sent and charged"),
+        (httpx2.ReadError("x"), "no_connection", "The facts may have been sent and charged"),
+        (httpx2.ConnectError("x"), "no_connection", "could not be reached"),
+    ],
+)
+def test_004_ac7_6_failures_of_the_summary_call(service, word, reply, kind, words):
+    service.answer(reply)
+    with pytest.raises(ModelError) as failed:
+        word()
+    assert failed.value.kind == kind
+    assert words in failed.value.message
+    for other in ("The text", "this request", "Split"):
+        assert other not in failed.value.message
 
 
 def test_ac10_1_a_test_that_uses_the_network_fails(no_network):
