@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% import "entries.html" as shared %}
+{% set address = "/results/" ~ result.reference ~ "/" ~ kind %}
+{% set one = kind[:-1] %}
+{% block title %}Affected {{ kind }}, page {{ page.number }}{% endblock %}
+{% block main %}
+<h1>Affected {{ kind }}</h1>
+<p>From a draft made with import {{ result.assessment.import_number }}. <a href="/results/{{ result.reference }}">Back to the result</a></p>
+{{ shared.find_form(result, "") }}
+{{ shared.pager(address, page, "affected " ~ kind) }}
+{{ shared.type_links(address, one, entries, page) }}
+{{ shared.groups(result, one, entries, page, 2) }}
+{{ shared.page_links(address, page, "affected " ~ kind ~ ", again") }}
+{% endblock %}

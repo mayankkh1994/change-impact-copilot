@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block title %}{{ "Problem in the form" if errors else "Start" }}{% endblock %}
+
+{% macro described(field) %}
+{% if messages.get(field) %} aria-invalid="true" aria-describedby="{{ field }}-error"{% endif %}
+{% endmacro %}
+{% macro message(field) %}
+{% if messages.get(field) %}
+<p class="field-error" id="{{ field }}-error">{{ messages.get(field)|join(" ") }}</p>
+{% endif %}
+{% endmacro %}
+
+{% macro import_form() %}
+<form method="post" action="/import" enctype="multipart/form-data">
+<p class="hint">Each file is a CSV file in UTF-8, of at most 50 MB. If any of them has an error, nothing is saved.</p>
+<div class="fields">
+{% for name, label in (("parts", "Parts file"), ("bom", "BOM file"), ("documents", "Documents file")) %}
+<div class="field">
+<label for="{{ name }}-file">{{ label }}</label>
+<input type="file" id="{{ name }}-file" name="{{ name }}" accept=".csv,text/csv"{{ described(name ~ "-file") }}>
+{{ message(name ~ "-file") }}
+</div>
+{% endfor %}
+</div>
+<button>Import the three files</button>
+</form>
+{% endmacro %}
+
+{% macro change_row(number, row) %}
+<fieldset>
+<legend>Change {{ number }}</legend>
+<div class="fields row">
+<div class="field">
+<label for="kind-{{ number }}">What happens</label>
+<select id="kind-{{ number }}" name="kind-{{ number }}"{{ described("kind-" ~ number) }}>
+{% for value, label in (("", "Choose"), ("replace", "Replace"), ("remove", "Remove"), ("add", "Add"), ("revise", "Revise")) %}
+<option value="{{ value }}"{{ " selected" if row.kind == value else "" }}>{{ label }}</option>
+{% endfor %}
+</select>
+{{ message("kind-" ~ number) }}
+</div>
+{% for name, label in (("part", "Part"), ("replacement", "Replacement"), ("assembly", "In assembly")) %}
+<div class="field">
+<label for="{{ name }}-{{ number }}">{{ label }}</label>
+<input class="number" id="{{ name }}-{{ number }}" name="{{ name }}-{{ number }}" value="{{ row[name] }}" autocomplete="off" autocapitalize="off" spellcheck="false"{{ described(name ~ "-" ~ number) }}>
+{{ message(name ~ "-" ~ number) }}
+</div>
+{% endfor %}
+</div>
+</fieldset>
+{% endmacro %}
+
+{% block main %}
+<h1>Assess an engineering change</h1>
+{% if errors %}
+<div class="notice problem" id="errors" role="alert" tabindex="-1" autofocus>
+<h2>Please correct this first</h2>
+<ul>
+{% for error in errors %}
+<li><a href="#{{ error.field }}">{{ error.message }}</a></li>
+{% endfor %}
+</ul>
+</div>
+{% endif %}
+
+{% if current is none %}
+<p>Find out which parts and documents a change affects, and get a draft assessment to edit.</p>
+<ol class="steps">
+<li><strong>Import the product data</strong> with the form below.</li>
+<li>Describe the change, as part numbers or as a written request.</li>
+<li>Check the result, and download the draft assessment.</li>
+</ol>
+<section class="card">
+<h2>Import the product data first</h2>
+<p>There is no import yet. Choose the three files, and the forms for a change appear here.</p>
+{{ import_form() }}
+</section>
+{% else %}
+<section class="card">
+<h2>Product data in use: import {{ current.number }}</h2>
+<p>{{ current.counts.parts|count }} parts, {{ current.counts.links|count }} BOM links and {{ current.counts.documents|count }} documents, imported on {{ current.imported_at|time }}.</p>
+<p class="hint">From <span class="data">{{ current.parts_file|visible }}</span>, <span class="data">{{ current.bom_file|visible }}</span> and <span class="data">{{ current.documents_file|visible }}</span></p>
+<details{{ " open" if import_is_open else "" }}>
+<summary>Import newer product data</summary>
+{{ import_form() }}
+</details>
+</section>
+
+<section class="card">
+<h2>Check a change by part numbers</h2>
+<p>This needs no AI, and nothing leaves this computer.</p>
+<form method="post" action="/changes">
+<p class="hint">Leave the assembly empty if the change applies everywhere the part is used. To add a part, give the assembly it is added to. Empty rows are ignored.</p>
+{% for row in rows[:visible_rows] %}
+{{ change_row(loop.index, row) }}
+{% endfor %}
+<details{{ " open" if more_is_open else "" }}>
+<summary>More changes ({{ visible_rows + 1 }} to {{ rows|length }})</summary>
+{% for row in rows[visible_rows:] %}
+{{ change_row(loop.index + visible_rows, row) }}
+{% endfor %}
+</details>
+<button>Find what is affected</button>
+</form>
+</section>
+
+<section class="card">
+<h2>Or give a written change request</h2>
+{% if key_problem %}
+<div class="notice">
+<p>An AI reads the request, which needs a key. {{ key_problem }}</p>
+<p>Then reload this page. Entering part numbers works without a key.</p>
+</div>
+{% else %}
+<p>An AI from Anthropic reads the text and finds the changes in it. You first see exactly what will be sent, and nothing is sent before you agree.</p>
+<p><strong>Use synthetic data only.</strong> Never give real part numbers, customer names or employer documents.</p>
+<form method="post" action="/requests" enctype="multipart/form-data">
+<div class="field">
+<label for="request-file">File with the request</label>
+<input type="file" id="request-file" name="file" accept=".md,.txt,text/plain,text/markdown"{{ described("request-file") }}>
+<p class="hint">A text file in UTF-8, of at most 20,000 bytes.</p>
+{{ message("request-file") }}
+</div>
+<div class="field">
+<label for="request-text">Or paste the text of the request</label>
+<textarea id="request-text" name="text" rows="8"{{ described("request-text") }}>
+{{ pasted }}</textarea>
+{{ message("request-text") }}
+</div>
+<button>Show what will be sent</button>
+</form>
+{% endif %}
+</section>
+{% endif %}
+
+{% if jobs or results %}
+<section class="card">
+<h2>Recent work</h2>
+{% if jobs %}
+<h3>Running or waiting</h3>
+<ul class="entries">
+{% for job in jobs %}
+<li><a href="/jobs/{{ job.reference }}">{{ job_names[job.kind] }}</a><br>
+{{ "Running" if job.started else "Waiting" }} since {{ job.submitted_at|time }}{% if job.import_number %}, with import {{ job.import_number }}{% endif %}</li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if results %}
+<h3>Results</h3>
+<ul class="entries">
+{% for result in results %}
+<li><a href="/results/{{ result.reference }}">Draft assessment {{ "of part numbers" if result.assessment.source_name is none else "of a written request" }}{{ "" if result.assessment.complete else " (incomplete)" }}</a><br>
+{{ result.finished_at|time }}, with import {{ result.assessment.import_number }}</li>
+{% endfor %}
+</ul>
+<p class="hint">Only the {{ max_results }} newest results are kept, until the server stops. Download a result to keep it.</p>
+{% endif %}
+</section>
+{% endif %}
+{% endblock %}

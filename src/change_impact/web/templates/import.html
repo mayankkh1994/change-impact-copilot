@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% set result = ended.result %}
+{% block title %}{{ "Nothing was imported" if ended.error_count else "Import finished" }}{% endblock %}
+{% block main %}
+{% if ended.error_count %}
+<h1>Nothing was imported</h1>
+<div class="notice problem">
+<p>Nothing was saved, because the files have errors. Total errors: {{ ended.error_count|count }}.</p>
+{% if ended.in_use %}
+<p>Import {{ ended.in_use }} is still in use.</p>
+{% else %}
+<p>There is still no import in use.</p>
+{% endif %}
+</div>
+<p>Correct the files, then <a href="/">import them again on the start page</a>.</p>
+{% elif result.already_loaded %}
+<h1>Already imported</h1>
+<div class="notice">
+<p>These files are already loaded as import {{ result.number }}. No new import was made.</p>
+</div>
+<p><a class="button" href="/">Go to the start page to check a change</a></p>
+{% else %}
+<h1>Import {{ result.number }} was saved</h1>
+<div class="notice">
+<p>It has {{ result.counts.parts|count }} parts, {{ result.counts.links|count }} BOM links and {{ result.counts.documents|count }} documents. It is now in use.</p>
+</div>
+<p><a class="button" href="/">Go to the start page to check a change</a></p>
+{% endif %}
+
+{% macro problems(title, items, total) %}
+{% if items %}
+<section>
+<h2>{{ title }}: {{ total|count }}</h2>
+{% if total > items|length %}
+<p>Only the first {{ items|length }} are shown.</p>
+{% endif %}
+<ol class="entries">
+{% for problem in items %}
+<li><strong class="data">{{ problem.place }}</strong><br><span class="data">{{ problem.message|sentence }}</span></li>
+{% endfor %}
+</ol>
+</section>
+{% endif %}
+{% endmacro %}
+{{ problems("Errors", result.errors, ended.error_count) }}
+{{ problems("Warnings", result.warnings, ended.warning_count) }}
+{% if result.notes %}
+<section>
+<h2>Notes</h2>
+<ul>
+{% for note in result.notes %}
+<li class="data">{{ note }}</li>
+{% endfor %}
+</ul>
+</section>
+{% endif %}
+{% endblock %}

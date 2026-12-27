@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Problem{% endblock %}
+{% block main %}
+<h1>This did not work</h1>
+<div class="notice problem">
+<p>{{ message }}</p>
+{% if usage %}
+<p>{{ usage }}</p>
+{% endif %}
+</div>
+<p>{{ advice }}</p>
+{% if again %}
+<form method="post" action="/jobs/{{ again }}/again">
+<button>Prepare the same text again</button>
+</form>
+<p class="hint">You see the text again before anything is sent.</p>
+{% endif %}
+<p><a href="/">Go to the start page</a></p>
+<p class="hint">Status code {{ status }}</p>
+{% endblock %}

@@ -1,0 +1,228 @@
+{% extends "base.html" %}
+{% import "entries.html" as shared %}
+{% set reading = assessment.reading %}
+{% set impact = assessment.impact %}
+{% set address = "/results/" ~ result.reference %}
+{% set not_known = "not known yet. First, the open questions need answers." %}
+{% block title %}Draft impact assessment{{ "" if assessment.complete else " (incomplete)" }}{% endblock %}
+
+{% macro question(item) %}
+<li><span class="data">{{ item.question }}</span>{% if item.message is not none %}<br><span class="details">Problem: <span class="data">{{ item.message }}</span></span>{% endif %}</li>
+{% endmacro %}
+
+{% block main %}
+<h1>Draft impact assessment{{ "" if assessment.complete else " (incomplete)" }}</h1>
+<div class="notice">
+<p><strong>This is a draft. It must be checked, and it is not a decision.</strong></p>
+{% if not assessment.complete %}
+<p>It is incomplete: the affected parts and documents are {{ not_known }}</p>
+{% endif %}
+</div>
+<p>Made with import {{ assessment.import_number }}, from {% if assessment.source_name is none %}part numbers entered by the analyst{% else %}the change request <span class="data">{{ assessment.source_name|visible }}</span>, read by an AI{% endif %}.{% if result.usage %} {{ result.usage }}{% endif %}</p>
+{% if newer_import %}
+<div class="notice problem">
+<p>This result was made with import {{ assessment.import_number }}, but import {{ newer_import }} is now in use. Do the check again to use the newer data.</p>
+</div>
+{% endif %}
+{% if database_problem %}
+<div class="notice problem"><p>{{ database_problem }} This result does not need it.</p></div>
+{% endif %}
+<div class="actions">
+<a class="button" href="{{ address }}/download">Download the draft</a>
+{% if result.rows is not none %}
+<a class="button second" href="{{ address }}/edit">Edit these changes</a>
+{% endif %}
+</div>
+<p class="hint">Only the {{ max_results }} newest results are kept, until the server stops. Download this one to keep it.</p>
+{% if found is not none %}
+<div class="notice" id="found" role="status" tabindex="-1" autofocus>
+{% if found %}
+<p><code>{{ searched|visible }}</code> is in this result as {% for label, place in found %}{{ " and as " if not loop.first else "" }}<a href="{{ place }}">{{ label }}</a>{% endfor %}.{% if found|length == 1 %} It is not in the lists of affected parts and documents.{% endif %}</p>
+{% elif searched %}
+<p><code>{{ searched|visible }}</code> is not in this result.</p>
+{% else %}
+<p>Enter a complete part number or document ID to find it.</p>
+{% endif %}
+</div>
+{% endif %}
+{% if assessment.complete %}
+{{ shared.find_form(result, searched) }}
+{% endif %}
+<nav aria-label="Sections of this page">
+<ul class="sections">
+<li><a href="#summary">Summary</a></li>
+<li><a href="#changes">Changes</a></li>
+<li><a href="#questions">Open questions</a></li>
+<li><a href="#warnings">Warnings</a></li>
+<li><a href="#points">For the approver</a></li>
+<li><a href="#parts">Affected parts</a></li>
+<li><a href="#documents">Affected documents</a></li>
+</ul>
+</nav>
+
+<section id="summary">
+<h2>Summary</h2>
+<ul>
+{% for fact in assessment.facts %}
+<li>{{ "Proposed change: " if fact.kind == "change" and assessment.complete else "" }}{{ fact|fact }}</li>
+{% endfor %}
+{% if not assessment.complete %}
+<li>The affected parts and documents are {{ not_known }}</li>
+{% endif %}
+</ul>
+{% if assessment.ai_summary is not none %}
+<div class="ai" id="paragraph">
+<p><strong>AI wording:</strong> {{ assessment|paragraph }}</p>
+<p class="hint">An AI worded the paragraph above. Code filled in the facts in bold and checked them, but not the meaning of the words around them. If the paragraph and the list above it differ, the list counts.</p>
+</div>
+{% endif %}
+{% if result.paragraph_problem %}
+<div class="notice problem">
+<p>No AI paragraph was added. <span class="data">{{ result.paragraph_problem }}</span> The assessment is complete without the paragraph.</p>
+</div>
+{% endif %}
+{% if result.paragraph_usage %}
+<p class="hint">For the AI paragraph: {{ result.paragraph_usage }}</p>
+{% endif %}
+{% if assessment.complete and assessment.ai_summary is none and is_current %}
+{% if has_key %}
+<form method="post" action="{{ address }}/paragraph">
+<button class="second">Add a paragraph worded by AI</button>
+<p class="hint">Optional: the assessment is complete without it. You first see what will be sent.</p>
+</form>
+{% else %}
+<p class="hint">A paragraph worded by AI needs an API key. The assessment is complete without it.</p>
+{% endif %}
+{% endif %}
+</section>
+
+<section id="changes">
+<h2>What is changing and why</h2>
+{% if reading is not none %}
+<p>An AI read the request. Code checked that every quote is in the request, but not what it means: compare each change with its quote.</p>
+{% if not reading.changes %}
+<p>No change was found in the request.</p>
+{% endif %}
+{% endif %}
+{% if reading is none or reading.changes %}
+<ol class="entries">
+{% if reading is not none %}
+{% for change in reading.changes %}
+<li>Change {{ change.number }}: {{ change|requested_change }}<br>
+<span class="details">The request says {{ change.quote|quote }}</span>
+{% for label, quote in change|other_evidence %}
+<br><span class="details">{{ label }}: the request says {{ quote|quote }}</span>
+{% endfor %}
+</li>
+{% endfor %}
+{% else %}
+{% for change in impact.changes %}
+<li>Change {{ change.number }}: {{ change|change }}</li>
+{% endfor %}
+{% endif %}
+</ol>
+{% endif %}
+{% if impact is not none %}
+{% for label, parts in (("Removed", impact.removed_parts), ("Added", impact.added_parts), ("Revised", impact.revised_parts)) if parts %}
+<h3>{{ label }} parts: {{ parts|length }}</h3>
+<ul class="entries">
+{% for part in parts %}
+<li>{{ shared.part_lines(part) }}</li>
+{% endfor %}
+</ul>
+{% endfor %}
+{% endif %}
+{% if reading is not none and reading.unused_part_numbers %}
+<h3>Named in the request, but in no change: {{ reading.unused_part_numbers|length|count }}</h3>
+<ul class="entries">
+{% for number in reading.unused_part_numbers %}
+<li>{{ number|code }}</li>
+{% endfor %}
+</ul>
+{% endif %}
+<h3>Reason, effectivity and existing stock</h3>
+{% if reading is none %}
+<p>These were not given with the part numbers. Add them to the draft after you download it.</p>
+<ul>
+<li>Reason: not given</li>
+<li>Effectivity: not given</li>
+<li>Existing stock: not given{{ ", and not needed to add a part" if impact.changes|rejectattr("kind", "equalto", "add")|list|length == 0 else "" }}</li>
+</ul>
+{% else %}
+<ul>
+<li>Reason: {{ reading.reason|statement }}</li>
+<li>Effectivity: {{ reading.effectivity|statement }}</li>
+<li>Existing stock: {{ reading.existing_stock|statement }}</li>
+</ul>
+{% endif %}
+</section>
+
+<section id="questions">
+<h2>Open questions</h2>
+{% if assessment.open_questions %}
+<p>Ask the requester:</p>
+<ol>
+{% for item in assessment.open_questions %}
+{{ question(item) }}
+{% endfor %}
+</ol>
+{% else %}
+<p>No open questions were found.</p>
+{% endif %}
+</section>
+
+<section id="warnings">
+<h2>Warnings</h2>
+{% set warnings = assessment|warnings %}
+{% if warnings %}
+<ul>
+{% for warning in warnings %}
+<li class="data">{{ warning|sentence }}</li>
+{% endfor %}
+</ul>
+{% else %}
+<p>There are no warnings.</p>
+{% endif %}
+</section>
+
+<section id="points">
+<h2>What the approver should look at</h2>
+<ul>
+{% for point in assessment.review_points %}
+{% if point.kind == "open_questions" %}
+<li><strong>{{ point.text }}.</strong> <a href="#questions">See the open questions</a></li>
+{% elif point.kind == "limits" %}
+<li>{{ point.text }}.</li>
+{% elif point.kind in ("impact_warnings", "other_changes") %}
+<li><strong>{{ point.text }}:</strong>
+<ul>
+{% for item in point["items"] %}
+<li><span class="data">{{ item.text|visible }}</span>{% if item.detail is not none %} ({{ item.detail }}){% endif %}</li>
+{% endfor %}
+</ul>
+</li>
+{% else %}
+{% set items = point["items"] %}
+<li><strong>{{ point.text }}:</strong> {% if items|length > max_named %}the first {{ max_named }} of {{ items|length|count }} are {% endif %}{% for item in items[:max_named] %}{{ item.text|code }}{% if item.detail is not none %} ({{ item.detail|words }}){% endif %}{{ ", " if not loop.last else "" }}{% endfor %}{% if items|length > max_named %}; {{ full_lists[point.kind] }}{% endif %}</li>
+{% endif %}
+{% endfor %}
+</ul>
+</section>
+
+{% for kind, title, entries, page in (("part", "Affected parts", result.parts, parts_page), ("document", "Affected documents", result.documents, documents_page)) %}
+<section id="{{ kind }}s">
+<h2>{{ title }}</h2>
+{% if not assessment.complete %}
+<p>The {{ title|lower }} are {{ not_known }}</p>
+{% elif not entries|length %}
+<p>No {{ title|lower }} were found in import {{ assessment.import_number }}.</p>
+{% else %}
+<p>{{ "Each path shows why the part is affected: it goes from that part down to a changed part." if kind == "part" else "Each document belongs to an affected or changed part." }}</p>
+{{ shared.pager(address ~ "/" ~ kind ~ "s", page, title|lower) }}
+{{ shared.type_links(address ~ "/" ~ kind ~ "s", kind, entries, page) }}
+{{ shared.groups(result, kind, entries, page, 3) }}
+{{ shared.page_links(address ~ "/" ~ kind ~ "s", page, title|lower ~ ", again") }}
+{% endif %}
+</section>
+{% endfor %}
+{% endblock %}

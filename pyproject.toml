@@ -7,7 +7,15 @@ name = "change-impact-copilot"
 version = "0.1.0"
 description = "Finds the parts and documents affected by an engineering change request"
 requires-python = ">=3.12"
-dependencies = ["anthropic==2.25.0", "pydantic==2.14.4", "python-dotenv==1.2.5"]
+dependencies = [
+    "anthropic==2.25.0",
+    "fastapi==0.168.5",
+    "jinja2==3.1.6",
+    "pydantic==2.14.4",
+    "python-dotenv==1.2.5",
+    "python-multipart==0.0.37",
+    "uvicorn==0.58.0",
+]
 
 [project.optional-dependencies]
 dev = [
@@ -19,6 +27,9 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"change_impact.web" = ["static/*", "templates/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

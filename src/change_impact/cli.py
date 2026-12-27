@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_DATABASE = "change_impact.db"
 MAX_SHOWN_PROBLEMS = 100
+DEFAULT_PORT = 8000
 EXIT_CANCELLED = 130  # the usual code for a command stopped with Ctrl+C
 _NO_TERMINAL = (
     "Nothing was sent, because there is no terminal where you can answer the question. Use --yes "
@@ -126,7 +127,29 @@ def build_parser() -> argparse.ArgumentParser:
         "--yes", action="store_true", help="send data to Anthropic without asking first"
     )
 
-    for command in (import_command, list_command, impact_command, read_command, assess_command):
+    serve_command = commands.add_parser(
+        "serve",
+        help="start the web page on this computer",
+        description="Start the web page on this computer only, and print its address. Stop it with "
+        "Ctrl+C. Its results are lost then, but not the imports.",
+        allow_abbrev=False,
+    )
+    serve_command.add_argument(
+        "--port",
+        type=_port,
+        default=DEFAULT_PORT,
+        metavar="NUMBER",
+        help="port of the web page (default: %(default)s); 0 chooses a free one",
+    )
+
+    for command in (
+        import_command,
+        list_command,
+        impact_command,
+        read_command,
+        assess_command,
+        serve_command,
+    ):
         # `usage_error` shows the usage of this command. `sent` is what may have been sent so far.
         command.set_defaults(usage_error=command.error, sent=())
         command.add_argument(
@@ -136,6 +159,12 @@ def build_parser() -> argparse.ArgumentParser:
             help="database file (default: %(default)s in the current folder)",
         )
     return parser
+
+
+def _port(text: str) -> int:
+    if not (text.isascii() and text.isdigit() and len(text) <= 5 and int(text) <= 65_535):
+        raise argparse.ArgumentTypeError("the port must be a number from 0 to 65535")
+    return int(text)
 
 
 def _add_change_options(command: argparse.ArgumentParser) -> None:
@@ -186,6 +215,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_read(args)
         if args.command == "assess":
             return _run_assess(args)
+        if args.command == "serve":
+            return _run_serve(args)
         return _run_list(args)
     except (
         StorageError,
@@ -197,7 +228,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     ) as error:
         _print_error(str(error))
     except KeyboardInterrupt as interrupt:
-        if args.command == "impact":
+        if args.command == "serve":
+            message = str(interrupt) or "The server was not started."
+        elif args.command == "impact":
             message = "The impact check did not finish. It never changes the imported data."
         elif args.command in ("read", "assess"):
             message = (
@@ -213,7 +246,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "An import is saved completely or not at all; "
                 "use the imports command to see what is saved."
             )
-        print(f"Cancelled. {message}", file=sys.stderr)
+        if args.command != "serve":  # Ctrl+C is how a server is meant to stop
+            message = f"Cancelled. {message}"
+        print(message, file=sys.stderr)
         return EXIT_CANCELLED
     except Exception as error:  # the analyst gets a message, never a stack trace
         _print_error(f"Unexpected problem ({type(error).__name__}).")
@@ -381,6 +416,17 @@ def _run_assess(args: argparse.Namespace) -> int:
     message = f"Saved the draft assessment as {escape_text(args.output)}."
     _write_output(f"{message}\n", note=message)
     return 0
+
+
+def _run_serve(args: argparse.Namespace) -> int:
+    # Imported here, because the other commands do not need the web libraries.
+    from change_impact.web.server import PortError, serve
+
+    try:
+        serve(args.db, args.port)
+    except PortError as error:
+        _print_error(str(error))
+    return 1
 
 
 def _prepare_sending(args: argparse.Namespace) -> str:

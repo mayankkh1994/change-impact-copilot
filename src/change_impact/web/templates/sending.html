@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% set of_result = preparation.result is not none %}
+{% block title %}Before sending{% endblock %}
+{% block main %}
+<h1>{{ "Already sent" if preparation.job else "Check what will be sent" }}</h1>
+{% if preparation.job %}
+<div class="notice">
+<p>You already chose to send this text. It is sent only once.</p>
+<p><a href="/jobs/{{ preparation.job.reference }}">Go to the outcome</a></p>
+</div>
+{% else %}
+{% if preparation.was_busy %}
+<div class="notice problem">
+<p>Nothing was sent, because another AI call was running. Only one runs at a time. Wait until it has finished, then choose "Send" here again.</p>
+</div>
+{% endif %}
+{% if preparation.replaced_import %}
+<div class="notice problem">
+<p>Nothing was sent, because the product data changed: import {{ preparation.replaced_import }} was in use before, and now it is import {{ preparation.import_number }}. Check this page again, then send it if you agree.</p>
+</div>
+{% endif %}
+<p><strong>Nothing has been sent yet.</strong> The answer will be checked against import {{ preparation.import_number }}.</p>
+{% endif %}
+
+<section>
+<h2>{{ "The facts" if of_result else "The complete text" }}</h2>
+{% if hidden %}
+<p class="notice">The text has {{ hidden|count }} invisible {{ "character" if hidden == 1 else "characters" }}. {{ "It is" if hidden == 1 else "They are" }} shown here as codes such as <code>\u200b</code>, but sent unchanged.</p>
+{% endif %}
+<pre class="data">
+{{ text }}</pre>
+</section>
+{% if not preparation.job %}
+<section>
+<h2>Where it goes, and what it costs</h2>
+<ul>
+{% for line in notice %}
+<li>{{ line }}</li>
+{% endfor %}
+</ul>
+</section>
+<div class="actions">
+<form method="post" action="/send/{{ preparation.reference }}">
+<button>Send</button>
+</form>
+<form method="post" action="/send/{{ preparation.reference }}/discard">
+<button class="second">Do not send</button>
+</form>
+</div>
+{% endif %}
+{% endblock %}

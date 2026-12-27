@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% import "entries.html" as shared %}
+{% set address = "/results/" ~ result.reference ~ "/documents/" ~ position %}
+{% block title %}Parts of a document, page {{ page.number }}{% endblock %}
+{% block main %}
+<h1>Affected and changed parts of one document</h1>
+<p>{{ shared.document_lines(document) }}</p>
+<p>From a draft made with import {{ result.assessment.import_number }}. <a href="/results/{{ result.reference }}">Back to the result</a></p>
+{{ shared.pager(address, page, "the parts") }}
+<ul class="entries">
+{% for number in page.entries %}
+<li>{{ number|code }}</li>
+{% endfor %}
+</ul>
+{{ shared.page_links(address, page, "the parts, again") }}
+{% endblock %}
