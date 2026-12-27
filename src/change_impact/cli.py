@@ -287,7 +287,7 @@ def ask_to_send() -> bool | None:
     print("Send it? Type y or yes to agree: ", end="", file=sys.stderr, flush=True)
     reply = sys.stdin.readline()
     # Windows calls the empty device NUL a terminal. It gives no reply at all, not even a line end.
-    return reply.strip() in ("y", "yes") if reply else None
+    return reply.strip().lower() in ("y", "yes") if reply else None
 
 
 def _read_data(path: str, task: str) -> ImportData | None:

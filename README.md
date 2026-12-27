@@ -75,7 +75,7 @@ Each `--in ASSEMBLY` belongs to the change just before it. The check uses the ne
 python -m change_impact read sample-data/change-requests/ECR-001.md
 ```
 
-Before anything is sent, the command shows this notice and asks. Only `y` or `yes` sends the text; `--yes` agrees without the question.
+Before anything is sent, the command shows this notice and asks. Only `y` or `yes`, in upper or lower case, sends the text; `--yes` agrees without the question.
 
 | | |
 |---|---|

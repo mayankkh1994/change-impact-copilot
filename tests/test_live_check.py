@@ -44,6 +44,12 @@ def test_ac10_2_every_difference_is_printed(check):
     assert "All requests: Tokens used: 5,000 input" in out
 
 
+@pytest.mark.parametrize("reply", ["y\n", "Y\n", "YES\n"])
+def test_ac5_2_agreement_in_upper_or_lower_case(check, reply):
+    code, _, _, texts = check(ECR_001, ECR_002, ECR_003, terminal=Terminal(reply))
+    assert (code, len(texts)) == (0, 3)
+
+
 @pytest.mark.parametrize(
     ("terminal", "expected"),
     [

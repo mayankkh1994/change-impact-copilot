@@ -108,7 +108,7 @@ def test_ac8_2_the_notice_without_the_command_line():
     assert "usually about $0.15, at most about $2.50" in notice
 
 
-@pytest.mark.parametrize("reply", ["y\n", "yes\n", " yes \r\n"])
+@pytest.mark.parametrize("reply", ["y\n", "yes\n", " yes \r\n", "Y\n", "YES\n", "Yes\n"])
 def test_ac5_2_agreement(read, model, reply):
     result = read(terminal=Terminal(reply))
     assert result.code == 0
