@@ -1,4 +1,4 @@
-Stage: PASSED REVIEW, fixing 1 MINOR before gate 2
+Stage: PASSED REVIEW, waiting for gate 2 (merge)
 Spec approved: yes, 2026-12-27, by the orchestrator under the owner's "Merges only" choice
 Branch: feature/005-web-page (from feature/004-draft-assessment)
 Review round: 3
@@ -16,3 +16,4 @@ Log:
 - 2026-12-28 KNOWN, left as it is: Ctrl+C in the first milliseconds of a start can print a harmless traceback (6 of 150 tries; the server still stops); an import on the page can fail with "database is locked" while the import command saves at the same moment
 - 2026-12-28 PASSED REVIEW: round 3 PASS with 1 MINOR (some errors that stop new connections are not logged), see review/round-3.md
 - 2026-12-28 Short second browser check by the orchestrator on all features together (4075f43): the notice lines up at desktop width, the wording points are fixed on the page, import, pasted request and the page before sending work, and Ctrl+C stops the server with its message
+- 2026-12-28 PASSED REVIEW: the finding of round 3 is fixed (2de5251), with a test that fails without the fix; checked by the orchestrator together with all features on the 006 branch. No further round for this small fix
