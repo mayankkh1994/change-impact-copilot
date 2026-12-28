@@ -1,4 +1,4 @@
-Stage: REVIEW
+Stage: PASSED REVIEW (T1 to T3), fixing 1 MINOR; T4 waits for the push
 Spec approved: yes, 2026-12-27, by the orchestrator under the owner's "Merges only" choice
 Branch: feature/006-github-checks (from feature/005-web-page)
 Review round: 1
@@ -9,3 +9,4 @@ Log:
 - 2026-12-27 IMPLEMENTING: built in a separate copy while the last small points of 005 are fixed
 - 2026-12-27 T1 to T3 built. The implementer reports: installation from the list works, also in a fresh clone; a missing or different package fails; 1392 tests pass in 217 s without the performance tests; ruff and pip-audit pass, and each fails with a deliberate problem; a wrong checksum stops the download step. The orchestrator ran gitleaks, which finds an added and removed secret without showing it. T4 needs the pushed branch
 - 2026-12-27 REVIEW: review round 1 started, before the push, because the workflow runs with the owner's account
+- 2026-12-28 PASSED REVIEW: round 1 PASS for T1 to T3 with 3 MINOR, see review/round-1.md. Exceptions for gitleaks are fixed here; the time on Windows and a fragile test are handled on the 005 branch. T4 needs the push
