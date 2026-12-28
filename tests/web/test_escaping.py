@@ -4,9 +4,9 @@ import pytest
 
 from web.all_pages import open_all
 
-HOSTILE = "<script>alert(1)</script><b title=\"x\" onclick='y'>{{ 7*7 }}{% raw %}&amp;</p>"
+HOSTILE = "<script>alert(1)</script><b title=\"x\" onclick='y'>{{ 70001*70003 }}{% raw %}&amp;</p>"
 HARMLESS = "x" * len(HOSTILE)
-HOSTILE_NAME = "<img src=x onerror=y>{{ 7*7 }}&amp;'.csv"
+HOSTILE_NAME = "<img src=x onerror=y>{{ 70001*70003 }}&amp;'.csv"
 HARMLESS_NAME = f"{'x' * (len(HOSTILE_NAME) - 4)}.csv"
 
 
@@ -28,7 +28,7 @@ def test_ac12_5_the_text_adds_no_element_and_no_attribute(both):
     for name, page in hostile.items():
         assert structure(page) == structure(harmless[name]), name
         assert page.status == harmless[name].status, name
-        assert "49" not in page.text.replace("49 ", ""), name
+        assert str(70001 * 70003) not in page.html, name  # too long to be in a path by chance
 
 
 def test_ac12_5_the_text_is_there_as_it_is(both):
