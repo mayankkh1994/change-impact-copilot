@@ -42,6 +42,8 @@ python -m pip install .
 
 If PowerShell refuses to run the activation script, skip that line and write `.venv\Scripts\python` instead of `python` in the other commands.
 
+If the installation stops on Windows with `exit code: 3221225477`, run the last command again. This is a [known bug in Python](https://github.com/python/cpython/issues/163380) that can show when the computer is very busy.
+
 **2. Import the product data.** This checks the three files and saves them in `change_impact.db` in the current folder:
 
 ```
