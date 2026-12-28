@@ -184,6 +184,7 @@ def test_ac5_6_another_call_is_running(ready, prepare, short_wait):
     refused = web.browser.submit(second, "Send")
     assert refused.path == second.path
     assert "Nothing was sent, because another AI call was running." in refused.text
+    assert web.client.called.wait(20)
     assert len(web.sent()) == 1
     web.client.release.set()
     wait_for_outcome(web, running)
