@@ -1,10 +1,11 @@
-"""What the reader needs from an AI model: text in, answer and usage out."""
+"""What the tool needs from an AI model: text in, answer and usage out."""
 
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from change_impact.model_answer import ModelAnswer
 from change_impact.model_settings import cost_in_dollars
+from change_impact.summary_wording import SummaryAnswer
 
 ErrorKind = Literal[
     "key_refused",
@@ -14,6 +15,7 @@ ErrorKind = Literal[
     "service_problem",
     "timeout",
     "no_connection",
+    "setup_failed",
     "declined",
     "cut_off",
     "unusable",
@@ -34,8 +36,8 @@ class Usage:
 
 
 @dataclass(frozen=True, slots=True)
-class ModelReply:
-    answer: ModelAnswer
+class ModelReply[Answer]:
+    answer: Answer
     usage: Usage | None = None
     request_id: str | None = None
 
@@ -58,5 +60,10 @@ class ModelError(Exception):
 
 
 class ModelClient(Protocol):
-    def read(self, text: str) -> ModelReply:
-        """Send the text to the model. Raise ModelError if there is no usable answer."""
+    """Each method makes one call, and raises ModelError if there is no usable answer."""
+
+    def read(self, text: str) -> ModelReply[ModelAnswer]:
+        """Send the text of a change request to the model."""
+
+    def word_summary(self, facts: str) -> ModelReply[SummaryAnswer]:
+        """Send the numbered facts of an assessment to the model."""

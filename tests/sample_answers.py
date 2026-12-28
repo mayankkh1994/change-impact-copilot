@@ -4,10 +4,16 @@ from conftest import SAMPLE_DATA
 
 from change_impact.model_answer import ModelAnswer
 from change_impact.model_client import ModelReply, Usage
+from change_impact.summary_wording import SummaryAnswer
 
 NOT_STATED = {"status": "not_stated", "part_number": None, "quote": None}
 NO_TEXT = {"status": "not_stated", "quote": None}
 USAGE = Usage(2500, 2000)
+SUMMARY_USAGE = Usage(1000, 800)
+WORDED = (
+    "The proposal is to [F1]. This reaches [F2], among them the [F3]. The related papers are "
+    "[F4], and the draft still has [F5]."
+)
 
 
 def request_text(name):
@@ -83,16 +89,24 @@ SAMPLE_ANSWERS = {"ECR-001": ECR_001, "ECR-002": ECR_002, "ECR-003": ECR_003}
 
 
 class FakeClient:
-    """Gives fixed answers in order, and keeps the texts it was given."""
+    """Gives fixed answers in order, and keeps the texts and facts it was given."""
 
     def __init__(self, *answers, request_id="req_fake"):
         self.answers = list(answers)
         self.request_id = request_id
         self.texts = []
+        self.facts = []
 
     def read(self, text):
         self.texts.append(text)
+        return ModelReply(ModelAnswer.model_validate(self._next()), USAGE, self.request_id)
+
+    def word_summary(self, facts):
+        self.facts.append(facts)
+        return ModelReply(SummaryAnswer(text=self._next()), SUMMARY_USAGE, self.request_id)
+
+    def _next(self):
         following = self.answers.pop(0)
         if isinstance(following, BaseException):
             raise following
-        return ModelReply(ModelAnswer.model_validate(following), USAGE, self.request_id)
+        return following

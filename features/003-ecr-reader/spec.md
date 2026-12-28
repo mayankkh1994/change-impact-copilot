@@ -102,6 +102,7 @@ These can happen after sending:
 | AC6.15 | An empty reply, or an answer that breaks R2 or the rules under "Model answer" | The answer is unusable; try again |
 
 - AC6.16: Given a failure for which the API returned a request ID, then the message shows it. An ID of an earlier attempt is not shown for a later failure without a response.
+- AC6.19: Given a connection that cannot be set up, for example because of a wrong proxy or certificate setting, then the message says so, says that nothing was sent, and names these settings as what to check.
 - AC6.18: Given a reply that asks for a wait of more than 10 seconds before a new try, then the tool does not wait or retry, and shows the error at once.
 - AC6.17: Given Ctrl+C, then the command exits with code 130 and says whether the text may already have been sent.
 

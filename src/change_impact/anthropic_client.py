@@ -1,23 +1,27 @@
-"""Reads a change request with a Claude model, through Anthropic's SDK.
+"""Calls a Claude model through Anthropic's SDK, to read a change request or word a summary.
 
 Only this module uses the SDK. It sends the fixed instructions, the answer format, the settings
-and the text, and gives the model no tools. The answer is untrusted: `check_answer` checks it.
+and the text, and gives the model no tools. The answer is untrusted: `check_answer` and
+`check_wording` check it.
 """
 
 import email.utils
 import logging
 import math
 import os
+import re
 import secrets
 import threading
 import time
 import warnings
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 
 import anthropic
 import httpx2
 from anthropic import APIRequest, CallNext
+from pydantic import BaseModel
 
 from change_impact.model_answer import ModelAnswer
 from change_impact.model_client import ErrorKind, ModelError, ModelReply, Usage
@@ -28,8 +32,12 @@ from change_impact.model_settings import (
     MAX_RETRIES,
     MAX_WAIT_SECONDS,
     MODEL,
+    SUMMARY_EFFORT,
+    SUMMARY_MAX_OUTPUT_TOKENS,
     TIMEOUT_SECONDS,
 )
+from change_impact.summary_wording import INSTRUCTIONS as SUMMARY_INSTRUCTIONS
+from change_impact.summary_wording import SummaryAnswer
 
 logger = logging.getLogger(__name__)
 
@@ -79,9 +87,54 @@ other_changes: quotes of proposed changes that fit none of the four kinds, such 
 of a part. Details of a change that you already listed do not belong here, and neither does a \
 statement that something stays the same."""
 
+
+@dataclass(frozen=True, slots=True)
+class _Task[Answer: BaseModel]:
+    """One kind of call: what is asked, in which format, and the words for its error messages."""
+
+    instructions: str
+    answer_format: type[Answer]
+    effort: str
+    max_output_tokens: int
+    tag: str
+    sent: str
+    """What is sent, such as "text"."""
+    declined: str
+    cut_off: str
+
+
+_READING = _Task(
+    instructions=INSTRUCTIONS,
+    answer_format=ModelAnswer,
+    effort=EFFORT,
+    max_output_tokens=MAX_OUTPUT_TOKENS,
+    tag=TAG,
+    sent="text",
+    declined="The AI declined to read this request.",
+    cut_off="The AI's answer was cut off, because it was too long. Split the request into "
+    "smaller ones.",
+)
+_SUMMARY = _Task(
+    instructions=SUMMARY_INSTRUCTIONS,
+    answer_format=SummaryAnswer,
+    effort=SUMMARY_EFFORT,
+    max_output_tokens=SUMMARY_MAX_OUTPUT_TOKENS,
+    tag="facts",
+    sent="facts",
+    declined="The AI declined to word these facts.",
+    cut_off="The AI's answer was cut off, because it was too long. Please try again.",
+)
+
 _SDK_LOGGERS = ("anthropic", "httpx2", "httpcore2")
 _HEADERS_VARIABLE = "ANTHROPIC_CUSTOM_HEADERS"
 _environment_lock = threading.Lock()
+
+_SETUP_FAILED = (
+    f"The connection to Anthropic's service ({API_HOST}) could not be set up, so nothing was sent. "
+    "Check the proxy settings (HTTPS_PROXY, HTTP_PROXY, ALL_PROXY and NO_PROXY; a SOCKS proxy does "
+    "not work) and the certificate settings (SSL_CERT_FILE and SSL_CERT_DIR)."
+)
+_CERTIFICATE_NAME = re.compile(r"[0-9a-fA-F]{8}\.[0-9]+")
 
 # With these causes, no connection was made, so the text did not leave the computer.
 _NOT_CONNECTED = (
@@ -91,6 +144,17 @@ _NOT_CONNECTED = (
     httpx2.ProxyError,
     httpx2.UnsupportedProtocol,
 )
+
+
+def _has_bad_host(error: anthropic.APIConnectionError) -> bool:
+    """Whether the name of the proxy is malformed, such as "proxy..test".
+
+    Python then fails to encode the name before it looks it up, and the HTTP library passes that
+    error on. Our own host name is fixed, so it can only be the proxy. A decoding error is
+    different: it would be about something that was received.
+    """
+    cause = error.__cause__
+    return isinstance(cause, UnicodeError) and not isinstance(cause, UnicodeDecodeError)
 
 
 class _Exchange:
@@ -108,7 +172,7 @@ class _Exchange:
         try:
             return call_next(request)
         except anthropic.APIConnectionError as error:
-            if not isinstance(error.__cause__, _NOT_CONNECTED):
+            if not isinstance(error.__cause__, _NOT_CONNECTED) and not _has_bad_host(error):
                 self.may_be_sent = True
             raise
 
@@ -152,26 +216,34 @@ class AnthropicClient:
         self._api_key = api_key
         self._transport_options = {} if transport is None else {"transport": transport}
 
-    def read(self, text: str) -> ModelReply:
-        """Return the model's answer, or raise ModelError."""
+    def read(self, text: str) -> ModelReply[ModelAnswer]:
+        """Return what the model finds in a change request, or raise ModelError."""
+        return self._ask(_READING, text)
+
+    def word_summary(self, facts: str) -> ModelReply[SummaryAnswer]:
+        """Return the model's wording of the facts of an assessment, or raise ModelError."""
+        return self._ask(_SUMMARY, facts)
+
+    def _ask[Answer: BaseModel](self, task: _Task[Answer], text: str) -> ModelReply[Answer]:
         _silence_sdk_logs()
         exchange = _Exchange()
         malformed = False
         answer = None
+        connection = self._connect(exchange)  # outside the try: its errors are not about a reply
         try:
-            with _without_pydantic_warnings(), self._connect(exchange) as sdk:
+            with _without_pydantic_warnings(), connection as sdk:
                 message = sdk.messages.parse(
                     model=MODEL,
-                    max_tokens=MAX_OUTPUT_TOKENS,
-                    system=INSTRUCTIONS,
-                    messages=[{"role": "user", "content": _mark_text(text)}],
-                    output_config={"effort": EFFORT},
-                    output_format=ModelAnswer,
+                    max_tokens=task.max_output_tokens,
+                    system=task.instructions,
+                    messages=[{"role": "user", "content": _mark_text(text, task.tag)}],
+                    output_config={"effort": task.effort},
+                    output_format=task.answer_format,
                 )
                 if sum(block.type == "text" for block in message.content) == 1:
                     answer = message.parsed_output
         except anthropic.AnthropicError as error:
-            kind, message = _explain(error, exchange.may_be_sent)
+            kind, message = _explain(error, exchange.may_be_sent, task.sent)
             raise exchange.error(kind, message) from None  # the cause can hold the text
         except (ValueError, TypeError, AttributeError):
             # Pydantic and JSON errors are ValueErrors. The SDK raises the others if the reply is
@@ -181,17 +253,13 @@ class AnthropicClient:
         stop_reason = exchange.body.get("stop_reason")
         # The stop reason comes first: it explains why an answer could not be parsed.
         if stop_reason == "refusal":
-            raise exchange.error("declined", "The AI declined to read this request.")
+            raise exchange.error("declined", task.declined)
         if stop_reason == "max_tokens":
-            message = (
-                "The AI's answer was cut off, because it was too long. Split the request into "
-                "smaller ones."
-            )
-            raise exchange.error("cut_off", message)
+            raise exchange.error("cut_off", task.cut_off)
         if malformed and stop_reason in (None, "end_turn"):
             message = "The AI's answer is unusable: it was cut off or malformed. Please try again."
             raise exchange.error("unusable", message)
-        if stop_reason != "end_turn" or not isinstance(answer, ModelAnswer):
+        if stop_reason != "end_turn" or not isinstance(answer, task.answer_format):
             message = (
                 "The AI's answer is unusable: it is not one complete answer. Please try again."
             )
@@ -208,11 +276,7 @@ class AnthropicClient:
         take the text to another address, so none is followed. A proxy from the environment is
         still used: it passes on the encrypted connection, and many companies need one.
         """
-        http_client = anthropic.DefaultHttpxClient(
-            follow_redirects=False,
-            event_hooks={"response": [exchange.receive]},
-            **self._transport_options,
-        )
+        http_client = self._open_http_client(exchange)
         with _without_custom_headers():
             return anthropic.Anthropic(
                 api_key=self._api_key,
@@ -223,6 +287,39 @@ class AnthropicClient:
                 middleware=[exchange.attempt],
                 open_telemetry={"traces": False, "propagation": False},
             )
+
+    def _open_http_client(self, exchange: _Exchange) -> httpx2.Client:
+        """Make the HTTP client, which reads the proxy and certificate settings of the environment.
+
+        Only here can a wrong setting raise these errors. They can hold the address of the proxy
+        with its password, so nothing of them is passed on.
+        """
+        try:
+            if not self._transport_options:
+                _check_certificate_folder()
+            return anthropic.DefaultHttpxClient(
+                follow_redirects=False,
+                event_hooks={"response": [exchange.receive]},
+                **self._transport_options,
+            )
+        except (ImportError, OSError, ValueError, httpx2.InvalidURL):
+            raise ModelError("setup_failed", _SETUP_FAILED) from None
+
+
+def _check_certificate_folder() -> None:
+    """Raise OSError if SSL_CERT_DIR is used but none of its folders has certificates.
+
+    Python accepts this, and every connection fails later without naming the setting. It skips a
+    folder that it cannot read, so one good folder is enough.
+    """
+    folders = os.environ.get("SSL_CERT_DIR")
+    if not folders or os.environ.get("SSL_CERT_FILE"):  # the file is used instead of the folder
+        return
+    for folder in filter(None, folders.split(os.pathsep)):
+        with suppress(OSError):
+            if any(map(_CERTIFICATE_NAME.fullmatch, os.listdir(folder))):
+                return
+    raise FileNotFoundError
 
 
 def _requested_wait(headers: httpx2.Headers) -> float:
@@ -239,9 +336,9 @@ def _requested_wait(headers: httpx2.Headers) -> float:
         return math.inf
 
 
-def _mark_text(text: str) -> str:
+def _mark_text(text: str, name: str) -> str:
     """Put the text between tags that it cannot predict, so it cannot close them itself."""
-    tag = f"{TAG}_{secrets.token_hex(8)}"
+    tag = f"{name}_{secrets.token_hex(8)}"
     return f"<{tag}>\n{text}\n</{tag}>"
 
 
@@ -271,7 +368,9 @@ def _without_custom_headers() -> Iterator[None]:
                 os.environ[_HEADERS_VARIABLE] = headers
 
 
-def _explain(error: anthropic.AnthropicError, may_be_sent: bool) -> tuple[ErrorKind, str]:
+def _explain(
+    error: anthropic.AnthropicError, may_be_sent: bool, sent: str
+) -> tuple[ErrorKind, str]:
     match error:
         case anthropic.AuthenticationError():
             return "key_refused", "Anthropic did not accept the API key. Check ANTHROPIC_API_KEY."
@@ -293,20 +392,23 @@ def _explain(error: anthropic.AnthropicError, may_be_sent: bool) -> tuple[ErrorK
             return "service_problem", (
                 f"Anthropic's service has a problem (status {error.status_code}). Try again later."
             )
-        case anthropic.APITimeoutError():
+        case anthropic.APITimeoutError() if may_be_sent:
             return "timeout", (
-                "There was no answer in time. The text may have been sent and charged. "
+                f"There was no answer in time. The {sent} may have been sent and charged. "
                 "Try again later."
             )
         case anthropic.APIConnectionError() if may_be_sent:
             return "no_connection", (
-                f"The connection to Anthropic's service ({API_HOST}) was lost. The text may have "
+                f"The connection to Anthropic's service ({API_HOST}) was lost. The {sent} may have "
                 "been sent and charged. Check the network connection and try again."
             )
+        case anthropic.APIConnectionError() if _has_bad_host(error):
+            return "setup_failed", _SETUP_FAILED
         case anthropic.APIConnectionError():
             return "no_connection", (
-                f"Anthropic's service ({API_HOST}) could not be reached. Check the network "
-                "connection and try again."
+                f"Anthropic's service ({API_HOST}) could not be reached, so nothing was sent. "
+                "Check the network connection and any proxy and certificate settings (such as "
+                "HTTPS_PROXY and SSL_CERT_FILE), and try again."
             )
         case _:
             return "unusable", "The AI's answer is unusable. Please try again."

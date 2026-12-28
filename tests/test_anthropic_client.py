@@ -16,6 +16,8 @@ from sample_answers import ECR_001, USAGE, answer, request_text
 from change_impact.anthropic_client import INSTRUCTIONS, AnthropicClient
 from change_impact.model_answer import ModelAnswer
 from change_impact.model_client import ModelError
+from change_impact.summary_wording import INSTRUCTIONS as SUMMARY_INSTRUCTIONS
+from change_impact.summary_wording import SummaryAnswer
 
 KEY = "fake-key-for-tests"
 TEXT = request_text("ECR-001")
@@ -251,6 +253,133 @@ def test_ac6_9_and_ac6_10_no_answer(service, fail, problem, kind, words):
 
 SENT = "may have been sent and charged"
 
+SETTINGS = ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR")
+
+
+@pytest.fixture
+def set_up(monkeypatch, tmp_path, caplog):
+    """Return a function that calls the real client with these settings of the environment.
+
+    None of them gets as far as a connection. The `no_network` fixture checks that.
+    """
+    caplog.set_level(logging.DEBUG)
+    (tmp_path / "empty").mkdir()
+    (tmp_path / "text.pem").write_text("not a certificate")
+
+    def run(name, value, method="read"):
+        for setting in SETTINGS:
+            monkeypatch.delenv(setting, raising=False)
+            monkeypatch.delenv(setting.lower(), raising=False)
+        monkeypatch.setenv(name, value.replace("TMP", str(tmp_path)))
+        with pytest.raises(ModelError) as failed:
+            getattr(AnthropicClient(KEY), method)("synthetic")
+        return failed.value
+
+    return run
+
+
+@pytest.mark.parametrize("method", ["read", "word_summary"])
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("HTTPS_PROXY", "socks5://user:hidden-word@127.0.0.1:9"),
+        ("ALL_PROXY", "socks4://user:hidden-word@127.0.0.1:9"),
+        ("HTTPS_PROXY", "ftp://user:hidden-word@127.0.0.1:9"),
+        ("HTTPS_PROXY", "foo:bar:hidden-word"),
+        ("HTTPS_PROXY", "http://user:hidden-word@127.0.0.1:port"),
+        ("NO_PROXY", "[::1"),
+        ("SSL_CERT_FILE", "TMP/missing.pem"),
+        ("SSL_CERT_FILE", "TMP/text.pem"),
+        ("SSL_CERT_FILE", "TMP/empty"),
+        ("SSL_CERT_DIR", "TMP/missing"),
+        ("SSL_CERT_DIR", "TMP/text.pem"),
+        ("SSL_CERT_DIR", "TMP/empty"),
+        ("SSL_CERT_DIR", os.pathsep.join(["TMP/empty", "TMP/missing", ""])),
+    ],
+)
+def test_ac6_19_a_connection_that_cannot_be_set_up(set_up, caplog, name, value, method):
+    error = set_up(name, value, method)
+    assert error.kind == "setup_failed"
+    assert "could not be set up, so nothing was sent" in error.message
+    for setting in SETTINGS:
+        assert setting in error.message
+    assert (error.usage, error.request_id, error.__cause__) == (None, None, None)
+    assert error.__suppress_context__
+    for private in ("hidden-word", "127.0.0.1", "missing"):
+        assert private not in error.message + caplog.text
+
+
+# Self-signed for synthetic.invalid. Its key was never saved.
+CERTIFICATE = """\
+-----BEGIN CERTIFICATE-----
+MIIBjjCCATWgAwIBAgIUKf5ojlO7YraLCUm/t1F2RfKk5EEwCgYIKoZIzj0EAwIw
+HDEaMBgGA1UEAwwRc3ludGhldGljLmludmFsaWQwIBcNMjYxMjI3MDQ0ODI2WhgP
+MjEyNjEyMDMwNDQ4MjZaMBwxGjAYBgNVBAMMEXN5bnRoZXRpYy5pbnZhbGlkMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEletv27ImlgrlP4pebfz5XRsgmiMMuuRb
+FyLuTYrWyn3rv6wrFIxeQOCX6RLdDv+F27sEeSiRklsp5iJ4QMYbsaNTMFEwHQYD
+VR0OBBYEFLMIRG8JcXEF4HxGItcRD+m9F08tMB8GA1UdIwQYMBaAFLMIRG8JcXEF
+4HxGItcRD+m9F08tMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDRwAwRAIg
+HwoeNgyscN/pPi8aMwNtHh4hEJIDpmcNiyf91QHdf2ACIBON78FQ8tpPgFZgOsIE
+9zkQpMklg3y/05BtY2Kj3h6O
+-----END CERTIFICATE-----
+"""
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"SSL_CERT_DIR": ["good"]},
+        {"SSL_CERT_DIR": ["", "good"]},
+        {"SSL_CERT_DIR": ["good", "missing"]},
+        {"SSL_CERT_DIR": ["missing", "good"]},
+        {"SSL_CERT_DIR": ["empty", "good.pem", "good"]},
+        {"SSL_CERT_DIR": ["missing"], "SSL_CERT_FILE": ["good.pem"]},  # the file is used
+    ],
+)
+def test_ac6_19_usable_certificate_settings_are_accepted(
+    monkeypatch, tmp_path, no_network, settings
+):
+    (tmp_path / "good").mkdir()
+    (tmp_path / "good" / "0123abcd.0").write_text(CERTIFICATE)
+    (tmp_path / "good.pem").write_text(CERTIFICATE)
+    (tmp_path / "empty").mkdir()
+    monkeypatch.setenv("NO_PROXY", "*")
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    for name, paths in settings.items():
+        value = os.pathsep.join(str(tmp_path / path) if path else "" for path in paths)
+        monkeypatch.setenv(name, value)
+    with pytest.raises(ModelError) as failed:
+        AnthropicClient(KEY).read("synthetic")
+    assert failed.value.kind == "no_connection"  # it got as far as trying to connect
+    assert no_network
+    no_network.clear()
+
+
+@pytest.mark.parametrize(
+    "problem", [UnicodeError("label empty"), UnicodeEncodeError("idna", "a..b", 2, 3, "empty")]
+)
+def test_ac6_19_a_malformed_proxy_name(fail, problem):
+    """What Python raises for a name such as "proxy..test", before it looks it up."""
+    error = fail(problem)
+    assert error.kind == "setup_failed"
+    assert "nothing was sent" in error.message
+    assert "HTTPS_PROXY" in error.message
+    assert SENT in fail(status(500), problem).message  # the first attempt may have sent it
+
+
+def test_ac6_10_an_error_in_what_was_received_is_not_about_the_proxy(fail):
+    assert SENT in fail(UnicodeDecodeError("ascii", b"\xff", 0, 1, "synthetic")).message
+
+
+@pytest.mark.parametrize("place", ["DefaultHttpxClient", "Anthropic"])
+def test_ac6_19_a_programming_error_is_not_hidden(service, read, monkeypatch, place):
+    def fail(**_):
+        raise TypeError("a mistake in the code")
+
+    monkeypatch.setattr(f"change_impact.anthropic_client.anthropic.{place}", fail)
+    with pytest.raises(TypeError, match="a mistake in the code"):
+        read()
+
 
 @pytest.mark.parametrize(
     "problems",
@@ -277,12 +406,24 @@ def test_ac6_10_a_lost_connection_may_have_sent_the_text(fail, problems):
         [httpx2.ConnectError("x")],
         [httpx2.ProxyError("x")],
         [httpx2.ConnectTimeout("x"), httpx2.ConnectError("x")],
+        [httpx2.ConnectTimeout("x")],
+        [httpx2.PoolTimeout("x")],
+        [httpx2.ConnectError("x"), httpx2.ConnectTimeout("x")],
     ],
 )
-def test_ac6_10_without_a_connection_nothing_was_sent(fail, problems):
+def test_ac6_9_and_ac6_10_without_a_connection_nothing_was_sent(fail, problems):
     error = fail(*problems)
-    assert "could not be reached" in error.message
+    assert error.kind == "no_connection"
+    assert "could not be reached, so nothing was sent" in error.message
+    assert "proxy and certificate settings (such as HTTPS_PROXY" in error.message
     assert SENT not in error.message
+
+
+@pytest.mark.parametrize("earlier", [httpx2.ReadTimeout("x"), status(500)])
+def test_ac6_9_a_timeout_after_the_text_may_have_been_sent(fail, earlier):
+    error = fail(earlier, httpx2.ConnectTimeout("x"))
+    assert error.kind == "timeout"
+    assert SENT in error.message
 
 
 @pytest.mark.parametrize("problem", [httpx2.ReadTimeout("x"), httpx2.ConnectError("x")])
@@ -386,6 +527,60 @@ def test_the_error_does_not_keep_the_text(fail):
     error = fail(status(401))
     assert error.__cause__ is None
     assert error.__suppress_context__
+
+
+FACTS = "F1: revise PK-6001 everywhere the part is used\nF2: 1 open question"
+
+
+@pytest.fixture
+def word(service):
+    client = AnthropicClient(KEY, httpx2.MockTransport(service))
+    return lambda: client.word_summary(FACTS)
+
+
+def test_004_ac7_3_the_summary_call_sends_only_the_facts(service, word):
+    service.answer(message(json.dumps({"text": "To [F1], with [F2]."})))
+    reply = word()
+    assert reply.answer == SummaryAnswer(text="To [F1], with [F2].")
+    assert (reply.usage, reply.request_id) == (USAGE, "req_1")
+    [request] = service.requests
+    assert str(request.url) == "https://api.anthropic.com/v1/messages"
+    body = service.body
+    assert body.keys() == {"model", "max_tokens", "system", "messages", "output_config"}
+    assert (body["model"], body["max_tokens"]) == ("claude-opus-5-6", 4_000)
+    assert body["system"] == SUMMARY_INSTRUCTIONS
+    assert body["output_config"]["effort"] == "low"
+    schema = body["output_config"]["format"]["schema"]
+    assert schema["properties"].keys() == {"text"}
+    assert schema["additionalProperties"] is False
+    [sent] = body["messages"]
+    assert re.fullmatch(
+        r"<(facts_[0-9a-f]{16})>\n" + re.escape(FACTS) + r"\n</\1>", sent["content"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("reply", "kind", "words"),
+    [
+        (message('{"text": "x", "approved": true}'), "unusable", "again"),  # 004 AC8.6
+        (message("{}"), "unusable", "again"),
+        (message("", "refusal"), "declined", "declined to word these facts"),
+        (message("{", "max_tokens"), "cut_off", "cut off"),
+        (status(401), "key_refused", "API key"),
+        (status(500), "service_problem", "status 500"),
+        (httpx2.ReadTimeout("x"), "timeout", "The facts may have been sent and charged"),
+        (httpx2.ReadError("x"), "no_connection", "The facts may have been sent and charged"),
+        (httpx2.ConnectError("x"), "no_connection", "could not be reached"),
+    ],
+)
+def test_004_ac7_6_failures_of_the_summary_call(service, word, reply, kind, words):
+    service.answer(reply)
+    with pytest.raises(ModelError) as failed:
+        word()
+    assert failed.value.kind == kind
+    assert words in failed.value.message
+    for other in ("The text", "this request", "Split"):
+        assert other not in failed.value.message
 
 
 def test_ac10_1_a_test_that_uses_the_network_fails(no_network):

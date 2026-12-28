@@ -23,6 +23,15 @@ USUAL_INPUT_TOKENS = 2_500
 USUAL_OUTPUT_TOKENS = 2_000
 HIGHEST_INPUT_TOKENS = 22_500
 
+# The same for the optional paragraph in the summary of an assessment. The most is one token for
+# each character of the largest facts (20 changes with the longest part numbers), and 2,500 for
+# the instructions and the answer format.
+SUMMARY_EFFORT = "low"
+SUMMARY_MAX_OUTPUT_TOKENS = 4_000
+SUMMARY_USUAL_INPUT_TOKENS = 2_500
+SUMMARY_USUAL_OUTPUT_TOKENS = 1_000
+SUMMARY_HIGHEST_INPUT_TOKENS = 8_500
+
 
 def cost_in_dollars(input_tokens: int, output_tokens: int) -> Fraction:
     return Fraction(input_tokens * INPUT_PRICE + output_tokens * OUTPUT_PRICE, 1_000_000)
@@ -48,5 +57,26 @@ def describe_sending(texts: list[str]) -> str:
     )
 
 
-def _round_up(dollars: Fraction) -> str:
-    return f"${math.ceil(dollars * 20) / 20:.2f}"  # to the next 5 cents
+def describe_sending_facts(facts: str) -> str:
+    """Return what the user must know before the facts of an assessment are sent.
+
+    Whoever sends them must show this first and get the user's agreement.
+    """
+    usual = cost_in_dollars(SUMMARY_USUAL_INPUT_TOKENS, SUMMARY_USUAL_OUTPUT_TOKENS)
+    highest = (MAX_RETRIES + 1) * cost_in_dollars(
+        SUMMARY_HIGHEST_INPUT_TOKENS, SUMMARY_MAX_OUTPUT_TOKENS
+    )
+    shown = "".join(f"  {line}\n" for line in facts.splitlines())
+    return (
+        f"These facts will be sent to Anthropic ({API_HOST}), where the AI model {MODEL} writes a "
+        f"paragraph for the summary:\n{shown}"
+        "They contain product data: part numbers and counts. No description, title, path or text "
+        "of a change request is sent.\n"
+        f"Anthropic keeps the data for {RETENTION_DAYS} days.\n"
+        f"Expected cost: usually about {_round_up(usual, 1)}, at most about "
+        f"{_round_up(highest, 1)}."
+    )
+
+
+def _round_up(dollars: Fraction, cents: int = 5) -> str:
+    return f"${math.ceil(dollars * 100 / cents) * cents / 100:.2f}"

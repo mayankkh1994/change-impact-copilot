@@ -24,7 +24,8 @@ Out of scope: writing back to a PLM system, approval workflow, multiple companie
 | Extract the proposed change from ECR text | LLM, checked against known parts | Input is free text |
 | Find affected parts and documents | Code | Must be complete and repeatable |
 | Find missing information | Code for required fields, LLM for ambiguity | Needs both |
-| Write the draft assessment | LLM, using only the computed results | Needs clear language |
+| Write the draft assessment | Code, from the computed results | Must be complete and repeatable |
+| Add one optional paragraph to its summary | LLM, on request, around facts that code fills in and checks | Easier to read |
 
 Default stack: Python, FastAPI, Pydantic, SQLite, pytest, ruff. The LLM sits behind a small interface so tests run without network access. Choose the provider and model in the spec for feature 003.
 
