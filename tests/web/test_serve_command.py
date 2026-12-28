@@ -4,11 +4,12 @@ import http.client
 import re
 import socket
 import sqlite3
+import struct
 import subprocess
 import sys
 import threading
 import time
-from contextlib import closing, suppress
+from contextlib import ExitStack, closing, suppress
 from pathlib import Path
 
 import pytest
@@ -200,6 +201,32 @@ def test_ac1_4_stopped_while_the_database_is_locked(start_server, tmp_path, work
     assert "Traceback" not in log
     assert [item.number for item in list_imports(database)] == [1]
     assert not list(start_server.temporary.iterdir())
+
+
+def test_connections_that_are_reset_at_once(start_server):
+    """The event loop of Python stops listening on Windows after the first of them."""
+    # Closing a connection with this setting resets it.
+    linger = struct.pack("HH" if sys.platform == "win32" else "ii", 1, 0)
+    with start_server(*serve()) as server:
+        for _ in range(200):
+            connection = socket.create_connection(("127.0.0.1", server.port))
+            connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
+            connection.close()
+        assert server.request("GET", "/").status == 200
+        seconds, code, log = server.stop()
+    assert (code, seconds < 5) == (130, True), log
+    assert "ERROR" not in log and "Traceback" not in log
+
+
+def test_many_open_connections(start_server):
+    """An event loop with `select` ends the server at 512 connections on Windows."""
+    count = 600 if sys.platform == "win32" else 100  # other systems limit the open files
+    with start_server(*serve()) as server, ExitStack() as opened:
+        for _ in range(count):
+            opened.enter_context(socket.create_connection(("127.0.0.1", server.port)))
+        assert server.request("GET", "/").status == 200
+        seconds, code, log = server.stop()
+    assert (code, seconds < 5) == (130, True), log
 
 
 def test_ac1_4_stopped_during_an_upload(start_server):

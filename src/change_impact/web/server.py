@@ -74,7 +74,7 @@ def serve(
                 app,
                 http=_protocol_for(app),
                 ws="none",
-                loop="asyncio",
+                loop="change_impact.web.event_loop:new_event_loop",
                 lifespan="off",
                 workers=1,  # the results are in the memory of this process
                 log_config=None,
