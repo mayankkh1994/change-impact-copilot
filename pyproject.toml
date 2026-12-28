@@ -7,7 +7,7 @@ name = "change-impact-copilot"
 version = "0.1.0"
 description = "Finds the parts and documents affected by an engineering change request"
 requires-python = ">=3.12"
-dependencies = ["pydantic==2.14.4"]
+dependencies = ["anthropic==2.25.0", "pydantic==2.14.4", "python-dotenv==1.2.5"]
 
 [project.optional-dependencies]
 dev = ["pytest==9.2.0", "ruff==0.17.8"]
@@ -17,6 +17,9 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["scripts"]
+# Loads our package before pytest's other plugins, for the workaround in its __init__.py.
+addopts = "-p change_impact"
 
 [tool.ruff]
 line-length = 100

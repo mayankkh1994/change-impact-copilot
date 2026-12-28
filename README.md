@@ -61,6 +61,39 @@ One check can combine up to 20 changes:
 
 Each `--in ASSEMBLY` belongs to the change just before it. The check uses the newest import and never changes it. `python -m change_impact imports` lists the imports, and `--db FILE` uses another database file.
 
+## Read a written change request
+
+`read` takes a change request as a UTF-8 text file of at most 20,000 bytes. An AI model from Anthropic finds the changes in it. Code then checks every quote and part number, lists what is missing as questions for the requester, and shows the impact if every change is clear.
+
+> **Use synthetic data only.** The complete text of the file leaves your computer. Never send real part numbers, customer names or employer documents.
+
+**1. Get a key.** Create an API key in the [Claude Console](https://platform.claude.com/), with some credit on the account. Copy `.env.example` to `.env` and write your key after `ANTHROPIC_API_KEY=`. Git ignores `.env`; never commit or share it. If the environment variable `ANTHROPIC_API_KEY` is set, it is used instead.
+
+**2. Read a request.** Import the product data first, as described above.
+
+```
+python -m change_impact read sample-data/change-requests/ECR-001.md
+```
+
+Before anything is sent, the command shows this notice and asks. Only `y` or `yes`, in upper or lower case, sends the text; `--yes` agrees without the question.
+
+| | |
+|---|---|
+| What is sent | The complete text of the file, with fixed instructions. Not the product data and not the file name |
+| To whom | Anthropic (`api.anthropic.com`), which keeps the data for 30 days |
+| Model | `claude-opus-5-6` |
+| Cost | Usually about $0.05 for each request, at most about $0.85. These are estimates; the tokens used and their estimated cost are shown after each answer |
+
+The result is a draft. The code proves that each quote is in the request, but the model can misunderstand it or overlook a change, so check the meaning yourself.
+
+**3. Check the real model (optional).** The tests use hand-written answers and never call the API, so they do not show how well the model reads. This script sends the three sample requests once each, compares the results with `sample-data/expected/`, and prints every difference, the tokens and the cost:
+
+```
+python scripts/live_check.py
+```
+
+It also asks first. All three calls together usually cost about $0.15, at most about $2.50. Three requests are a small sample, not a measure of accuracy.
+
 ## How a feature gets built
 
 1. Describe the feature in `features/NNN-name/request.md`.
