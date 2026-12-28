@@ -64,20 +64,31 @@ def product(links, documents=(), states=None, more_parts=()):
 def no_network():
     """Fail every test that tries to use the network, even if the code hides the error (AC10.1).
 
+    Only the literal addresses of this computer are allowed (005 AC15.1): asyncio connects to
+    itself on Windows, and some tests start the web page. Looking up any name is refused.
     A key or an SDK setting of the person who runs the tests is also hidden.
     """
     attempts = []
 
-    def refuse(*arguments, **_):
-        attempts.append(arguments[-1:])
-        raise OSError("tests must not use the network")
+    def guard(original, host_of):
+        def check(*arguments, **options):
+            if host_of(*arguments) in ("127.0.0.1", "::1"):
+                return original(*arguments, **options)
+            attempts.append(arguments[-1:])
+            raise OSError("tests must not use the network")
+
+        return check
+
+    def host_of_address(_, address):
+        return address[0] if isinstance(address, tuple) else None
 
     with pytest.MonkeyPatch.context() as patch:
         for name in [name for name in os.environ if name.upper().startswith("ANTHROPIC_")]:
             patch.delenv(name)
-        patch.setattr(socket.socket, "connect", refuse)
-        patch.setattr(socket.socket, "connect_ex", refuse)
-        patch.setattr(socket, "getaddrinfo", refuse)
+        for name in ("connect", "connect_ex"):
+            original = getattr(socket.socket, name)
+            patch.setattr(socket.socket, name, guard(original, host_of_address))
+        patch.setattr(socket, "getaddrinfo", guard(socket.getaddrinfo, lambda host, *_: host))
         yield attempts
     assert not attempts, "the test tried to use the network"
 

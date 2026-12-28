@@ -1,4 +1,4 @@
-"""Time limits on data at the size limits (001 AC8.1, 002 R9, 004 AC5.4).
+"""Time limits on data at the size limits (001 AC8.1, 002 R9, 004 AC5.4, 005 AC7.5).
 
 Run with -s to see the times.
 """
@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 from conftest import BOM_HEADER, DOCUMENTS_HEADER, PARTS_HEADER, csv_text, document, link, part
+from web.server_process import run_server, serve
 
 from change_impact.formats import BOM, DOCUMENTS, PARTS
 
@@ -153,3 +154,47 @@ def test_002_ac9_3_huge_number_of_paths(run_import, make_files, tmp_path):
     )
     assert count_affected(result) == 99
     assert result.seconds < 5
+
+
+def test_005_ac7_5_the_web_page(full_size_import, tmp_path):
+    rows = {
+        f"{name}-{number}": ""
+        for number in range(1, 21)
+        for name in ("kind", "part", "replacement", "assembly")
+    } | {"kind-1": "revise", "part-1": f"{LOWEST}-00000"}
+    with run_server(tmp_path, *serve("--db", full_size_import.database)) as server:
+
+        def get(address, limit=2):
+            start = time.perf_counter()
+            response = server.request("GET", address)
+            seconds = time.perf_counter() - start
+            assert seconds < limit, address
+            assert len(response.content) < 1_000_000, address
+            return SimpleNamespace(
+                seconds=seconds,
+                location=response.getheader("Location"),
+                html=response.content.decode(),
+            )
+
+        get("/")
+        start = time.perf_counter()
+        job = server.send_form("/changes", rows.items()).getheader("Location")
+        slowest = 0
+        while not (address := job if job.startswith("/results/") else get(job).location):
+            slowest = max(slowest, get("/").seconds)
+            time.sleep(0.05)
+        seconds = time.perf_counter() - start
+        print(f"\nWeb check (005 AC7.5): {seconds:.1f} seconds, start page {slowest:.2f} at most")
+        assert seconds < 20
+        assert slowest > 0, "the check was too fast to see the start page during it"
+
+        times = []
+        for page in (
+            *(address, f"{address}/parts?page=2", f"{address}/documents?page=2"),
+            *re.findall(rf'href="({address}/\w+\?page=\d+)">Last<', get(address).html),
+        ):
+            times.append(get(page).seconds)
+        assert len(times) >= 5
+        print(f"Slowest of {len(times)} result pages: {max(times):.2f} seconds")
+        total = int(re.search(r"Total: ([\d,]+)", get(address).html)[1].replace(",", ""))
+        assert total >= 50_000

@@ -14,34 +14,45 @@ class RequestFileError(Exception):
 
 def read_request_file(path: PathLike) -> str:
     """Return the text of the file, or raise RequestFileError."""
-
-    def fail(reason: str) -> RequestFileError:
-        return RequestFileError(f"The change request {escape_text(str(path))} {reason}.")
-
+    subject = f"The change request {escape_text(str(path))}"
     if os.path.isdir(path):
-        raise fail("is a folder, not a file")
+        raise RequestFileError(f"{subject} is a folder, not a file.")
     if not os.path.isfile(path):
-        raise fail("was not found")
-    too_large = (
-        f"is larger than the limit of {MAX_REQUEST_BYTES:,} bytes; "
-        "shorten it, or split it into several requests"
-    )
+        raise RequestFileError(f"{subject} was not found.")
     try:
         with open(path, "rb") as file:
-            if os.fstat(file.fileno()).st_size > MAX_REQUEST_BYTES:
-                raise fail(too_large)
-            content = file.read(MAX_REQUEST_BYTES + 1)
+            content = file.read(MAX_REQUEST_BYTES + 1)  # enough to see that it is too large
     except OSError as error:
-        raise fail(f"could not be opened ({type(error).__name__})") from error
-    if len(content) > MAX_REQUEST_BYTES:  # it grew after the size check
-        raise fail(too_large)
+        raise RequestFileError(
+            f"{subject} could not be opened ({type(error).__name__})."
+        ) from error
+    return check_request(content, subject)
 
+
+def check_request(content: bytes, subject: str, pasted: bool = False) -> str:
+    """Return the text of a change request, or raise RequestFileError.
+
+    `subject` starts the message, and must be safe to display. The text is from a file, unless it
+    was pasted.
+    """
+    if len(content) > MAX_REQUEST_BYTES:
+        raise RequestFileError(
+            f"{subject} is larger than the limit of {MAX_REQUEST_BYTES:,} bytes; "
+            "shorten it, or split it into several requests."
+        )
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = None
+    if pasted and text is not None and "\0" in text:
+        raise RequestFileError(
+            f"{subject} has a NUL character, which is not text. Copy the text again from the "
+            "document, or type the part around it yourself."
+        )
     if text is None or "\0" in text:
-        raise fail("is not a UTF-8 text file; save it as plain text in UTF-8")
+        raise RequestFileError(
+            f"{subject} is not a UTF-8 text file; save it as plain text in UTF-8."
+        )
     if not text.strip():
-        raise fail("is empty")
+        raise RequestFileError(f"{subject} is empty.")
     return text

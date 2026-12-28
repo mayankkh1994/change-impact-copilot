@@ -1,10 +1,15 @@
-"""Hand-written model answers. They show how our code handles an answer, not how a model reads."""
+"""Hand-written model answers, for the tests and for `demo_web.py`.
 
-from conftest import SAMPLE_DATA
+They show how our code handles an answer, not how a model reads.
+"""
+
+from pathlib import Path
 
 from change_impact.model_answer import ModelAnswer
 from change_impact.model_client import ModelReply, Usage
 from change_impact.summary_wording import SummaryAnswer
+
+SAMPLE_DATA = Path(__file__).parent.parent / "sample-data"
 
 NOT_STATED = {"status": "not_stated", "part_number": None, "quote": None}
 NO_TEXT = {"status": "not_stated", "quote": None}
@@ -13,6 +18,9 @@ SUMMARY_USAGE = Usage(1000, 800)
 WORDED = (
     "The proposal is to [F1]. This reaches [F2], among them the [F3]. The related papers are "
     "[F4], and the draft still has [F5]."
+)
+WORDED_WITHOUT_QUESTIONS = (
+    "The proposal is to [F1]. This reaches [F2], among them the [F3]. The related papers are [F4]."
 )
 
 

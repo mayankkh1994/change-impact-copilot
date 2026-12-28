@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block refresh %}<meta http-equiv="refresh" content="{{ refresh }}">{% endblock %}
+{% block title %}Working{% endblock %}
+{% block main %}
+<h1>{{ job_names[job.kind] }}</h1>
+<div class="notice">
+{% if job.started %}
+<p><strong>Running</strong> since {{ job.submitted_at|time }}.</p>
+{% else %}
+<p><strong>Waiting</strong> since {{ job.submitted_at|time }}. Other work has to finish first.</p>
+{% endif %}
+{% if job.uses_ai %}
+<p>This can take several minutes. A call that has started cannot be stopped.</p>
+{% endif %}
+</div>
+<p>This page checks again every {{ refresh }} seconds and then shows the outcome. You can close it: the work continues, and the start page lists it.</p>
+<p><a href="/jobs/{{ job.reference }}">Check now</a></p>
+<p><a href="/">Go to the start page</a></p>
+{% endblock %}
