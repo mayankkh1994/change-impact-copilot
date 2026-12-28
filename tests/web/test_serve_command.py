@@ -64,11 +64,9 @@ def test_ac1_1_and_ac8_1_the_whole_path(start_server, tmp_path, run):
         assert not database.exists()
 
         imported = server.send_form("/import", files=SAMPLE_FILES.items())
-        assert imported.status == 303
-        page = server.request("GET", imported.getheader("Location"))
+        page = server.request("GET", server.follow(imported))
         assert b"Import 1 was saved" in page.content
-        checked = server.send_form("/changes", ROWS.items())
-        result = checked.getheader("Location")
+        result = server.follow(server.send_form("/changes", ROWS.items()))
         assert result.startswith("/results/")
         assert b"FG-1002" in server.request("GET", result).content
         download = server.request("GET", f"{result}/download").content
@@ -137,7 +135,7 @@ def test_ac1_3_a_database_that_cannot_be_used(run):
 
 def test_ac1_4_stopped_during_an_ai_call(start_server, tmp_path):
     with start_server("-c", SLOW, *serve()[2:]) as server:
-        server.send_form("/import", files=SAMPLE_FILES.items())
+        server.follow(server.send_form("/import", files=SAMPLE_FILES.items()))
         text = request_text("ECR-001")
         prepared = server.send_form("/requests", [("text", text)], [("file", ("", b""))])
         sent = server.send_form(prepared.getheader("Location"))
@@ -178,9 +176,7 @@ def test_ac1_4_stopped_while_the_database_is_locked(start_server, tmp_path, work
     database = tmp_path / "change_impact.db"
     with start_server(*serve()) as server:
         imported = server.send_form("/import", files=SAMPLE_FILES.items())
-        assert (
-            b"Import 1 was saved" in server.request("GET", imported.getheader("Location")).content
-        )
+        assert b"Import 1 was saved" in server.request("GET", server.follow(imported)).content
         content = SAMPLE_FILES["parts"][1] + b"NEW-1,A,New part,component,,released\n"
         changed = SAMPLE_FILES | {"parts": ("parts.csv", content)}
 

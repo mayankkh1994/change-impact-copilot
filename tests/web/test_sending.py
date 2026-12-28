@@ -188,8 +188,7 @@ def test_ac5_6_another_call_is_running(ready, prepare, short_wait):
     web.client.release.set()
     wait_for_outcome(web, running)
     assert web.browser.get(second.path).has_button("Send")
-    done = web.browser.submit(refused, "Send")
-    done = done if done.path.startswith("/results/") else wait_for_outcome(web, done)
+    done = wait_for_outcome(web, web.browser.submit(refused, "Send"))
     assert done.heading == "Draft impact assessment (incomplete)"
     assert len(web.sent()) == 2
 

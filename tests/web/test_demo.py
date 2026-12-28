@@ -28,12 +28,7 @@ def test_ac15_2_the_whole_path_without_a_key(demo, tmp_path):
 
     def send(address, fields=(), files=()):
         """Submit a form, and follow it to its outcome."""
-        response = demo.send_form(address, fields, files)
-        address = response.getheader("Location")
-        assert response.status == 303, response.content
-        while demo.request("GET", address).getheader("Location"):
-            address = demo.request("GET", address).getheader("Location")
-        return address
+        return demo.follow(demo.send_form(address, fields, files))
 
     def read(text):
         prepared = send("/requests", [("text", text)], [("file", ("", b""))])

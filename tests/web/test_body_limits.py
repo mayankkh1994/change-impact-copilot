@@ -11,7 +11,7 @@ from change_impact.model_client import ModelError
 from change_impact.web.forms import row_field_names
 from change_impact.web.request_checks import MAX_FORM_BYTES, MEGABYTE
 from web.browser import ORIGIN, Page, encode_multipart, send_in_pieces
-from web.conftest import SAMPLE_FILES, WIRE, wait_for_outcome
+from web.conftest import SAMPLE_FILES, WIRE
 
 EMPTY_ROWS = dict.fromkeys(row_field_names(), "")
 
@@ -132,7 +132,7 @@ def test_ac12_1_the_largest_import_is_accepted(start_app, written, imported):
     web = start_app()
     files = {name: (f"{name}.csv", b"a" * 50 * MEGABYTE) for name in SAMPLE_FILES}
     page = web.browser.submit(web.browser.get("/"), "Import the three files", files=files)
-    assert page.status in (200, 422)  # still running, or refused because of its content
+    assert page.status == 422  # refused because of its content
     assert sum(written.values()) == 150 * MEGABYTE
     # The import reads the very files that the form was written to, so there is no second copy.
     assert imported == written
@@ -142,7 +142,6 @@ def test_ac12_1_a_file_above_its_own_limit_is_not_copied(ready, written, importe
     web = ready()
     files = SAMPLE_FILES | {"bom": ("large.csv", b"a" * 140 * MEGABYTE)}
     page = web.browser.submit(web.browser.get("/"), "Import the three files", files=files)
-    page = wait_for_outcome(web, page) if page.heading == "Import of three files" else page
     assert "BOM file large.csv The file is larger than the limit of 50 MB" in page.text
     assert imported == written and max(written.values()) == 140 * MEGABYTE
     assert not list(web.workspace.upload_folder.iterdir())
