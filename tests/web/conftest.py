@@ -91,6 +91,20 @@ def import_sample(tmp_path):
 
 
 @pytest.fixture
+def replace_database():
+    """Delete the database while the server runs, and import other data. It is import 1 again."""
+
+    def run(web):
+        web.database.unlink()
+        name, content = SAMPLE_FILES["parts"]
+        files = SAMPLE_FILES | {"parts": (name, content + b"NEW-1,A,New,component,,released\n")}
+        page = web.browser.submit(web.browser.get("/"), "Import the three files", files=files)
+        assert page.heading == "Import 1 was saved"
+
+    return run
+
+
+@pytest.fixture
 def ready(start_app, import_sample):
     """Return an app with the sample data imported."""
 
@@ -108,6 +122,7 @@ def check_wire():
 
     def run(web, changes=WIRE):
         page = web.browser.submit(web.browser.get("/"), "Find what is affected", changes)
+        page = wait_for_outcome(web, page)
         assert page.heading == "Draft impact assessment", page.text
         return page
 
@@ -126,14 +141,20 @@ def prepare():
     return run
 
 
+@pytest.fixture(autouse=True)
+def long_wait(monkeypatch):
+    """Wait for every job, also on a slow computer. Without this, one could get a working page."""
+    monkeypatch.setattr("change_impact.web.app.WAIT_SECONDS", 60)
+
+
 @pytest.fixture
-def short_wait(monkeypatch):
+def short_wait(monkeypatch, long_wait):
     """Show the working page soon, for tests with a job that is held."""
     monkeypatch.setattr("change_impact.web.app.WAIT_SECONDS", 0.05)
 
 
 @pytest.fixture
-def held_checks(monkeypatch, short_wait):
+def held_checks(monkeypatch):
     """Stop every check until `release` is set."""
     import change_impact.web.workspace as workspace
 
@@ -152,7 +173,9 @@ def held_checks(monkeypatch, short_wait):
 
 
 def wait_for_outcome(web, page):
-    """Follow a working page to its outcome, as the browser does."""
+    """Follow a working page to its outcome, as the browser does. Any other page is the outcome."""
+    if not page.path.startswith("/jobs/"):
+        return page
     job = web.workspace.find_job(re.fullmatch(r"/jobs/([\w-]+)", page.path)[1])
     pause = threading.Event()
     for _ in range(1000):

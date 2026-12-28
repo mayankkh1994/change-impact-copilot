@@ -42,6 +42,21 @@ class Server:
         body, kind = encode_multipart(list(fields), list(files))
         return self.request("POST", address, body, **{"Content-Type": kind})
 
+    def follow(self, response):
+        """Follow the answer to a form to the outcome of its job, and return its address."""
+        assert response.status == 303, response.content
+        address = response.getheader("Location")
+        end = time.monotonic() + 60
+        while True:
+            page = self.request("GET", address)
+            if following := page.getheader("Location"):
+                address = following
+            elif b'http-equiv="refresh"' not in page.content:
+                return address
+            else:
+                assert time.monotonic() < end, page.content
+                time.sleep(0.05)
+
     def talk(self, data):
         """Send bytes as they are, and return everything that comes back."""
         with socket.create_connection(("127.0.0.1", self.port), timeout=10) as connection:

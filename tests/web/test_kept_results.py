@@ -28,6 +28,24 @@ def test_ac10_4_a_result_of_an_older_import(ready, check_wire, import_sample):
     assert late.path == page.path and not web.sent()
 
 
+def test_ac10_4_a_result_of_a_replaced_database(ready, check_wire, replace_database):
+    web = ready(WORDED)
+    page = check_wire(web)
+    sending = web.browser.submit(page, "Add a paragraph worded by AI")
+    replace_database(web)
+
+    shown = web.browser.get(page.path)
+    message = "The database was replaced after this result was made, and has another import 1."
+    assert message in shown.text and message not in page.text
+    assert not shown.has_button("Add a paragraph worded by AI")
+    assert web.browser.submit(page, "Add a paragraph worded by AI").path == page.path
+    after = web.browser.submit(sending, "Send")
+    assert after.path == page.path
+    assert "Nothing was sent, because the database was replaced, and has another" in after.text
+    assert not web.sent()
+    assert message not in check_wire(web).text  # a new result belongs to the new import
+
+
 def test_ac10_5_only_the_ten_newest_results_are_kept(ready, check_wire):
     web = ready()
     pages = [check_wire(web) for _ in range(11)]

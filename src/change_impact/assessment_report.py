@@ -11,6 +11,7 @@ from change_impact.assessment import (
     MAX_NAMED,
     Assessment,
     ReviewPoint,
+    SummaryFact,
     assembly_word,
     count_types,
     name_type,
@@ -82,6 +83,8 @@ def _describe_header(assessment: Assessment) -> Iterator[str]:
     yield f"- Product data: import {assessment.import_number}"
     if assessment.source_name is None:
         yield "- Source: part numbers entered by the analyst"
+    elif assessment.pasted:
+        yield "- Source: the pasted text of a change request, read by an AI"
     else:
         yield f"- Source: the change request {code_span(assessment.source_name)}, read by an AI"
     yield ""
@@ -90,9 +93,7 @@ def _describe_header(assessment: Assessment) -> Iterator[str]:
 
 def _describe_summary(assessment: Assessment) -> Iterator[str]:
     for fact in assessment.facts:
-        words = fact.fill(code_span)
-        label = _FACT_LABELS.get(fact.kind) if assessment.complete else None
-        yield f"- {label}{words}" if label else f"- {words[0].upper()}{words[1:]}"
+        yield f"- {describe_summary_line(fact, assessment.complete)}"
     if not assessment.complete:
         yield f"- The affected parts and documents are {_NOT_KNOWN}"
     if assessment.ai_summary is not None:
@@ -108,6 +109,13 @@ def _describe_summary(assessment: Assessment) -> Iterator[str]:
             "but not the meaning of the words around them. If the paragraph and the list above it "
             "differ, the list counts."
         )
+
+
+def describe_summary_line(fact: SummaryFact, complete: bool, show: Show = code_span) -> str:
+    """Return a fact as a line of its own. Inside the AI paragraph it stays as it is."""
+    words = fact.fill(show)
+    label = _FACT_LABELS.get(fact.kind) if complete else None
+    return f"{label}{words}" if label else f"{words[0].upper()}{words[1:]}"
 
 
 def _describe_changes(assessment: Assessment) -> Iterator[str]:

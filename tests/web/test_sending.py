@@ -25,9 +25,14 @@ def give(web, text="", file=None):
         ("some text", ("a.md", b"other text"), "but not both"),
         ("a" * 20_001, None, "The pasted text is larger than the limit of 20,000 bytes"),
         ("\u00e9" * 10_001, None, "The pasted text is larger than"),
-        ("a\0b", None, "The pasted text is not a UTF-8 text file"),
+        (
+            "a\0b",
+            None,
+            "The pasted text has a NUL character, which is not text. Copy the text again",
+        ),
         ("", ("C:\\x\\a.md", b""), "The change request a.md is empty"),
         ("", ("a.md", b"a" * 20_001), "The change request a.md is larger than"),
+        ("", ("a.md", b"a\0b"), "The change request a.md is not a UTF-8 text file"),
         ("", ("a.md", b"caf\xe9"), "The change request a.md is not a UTF-8 text file"),
         ("", ("a\u202eb.md", b"\0"), r"The change request a\u202eb.md is not a UTF-8"),
         ("", ("", b"text"), None),
@@ -179,12 +184,12 @@ def test_ac5_6_another_call_is_running(ready, prepare, short_wait):
     refused = web.browser.submit(second, "Send")
     assert refused.path == second.path
     assert "Nothing was sent, because another AI call was running." in refused.text
+    assert web.client.called.wait(20)
     assert len(web.sent()) == 1
     web.client.release.set()
     wait_for_outcome(web, running)
     assert web.browser.get(second.path).has_button("Send")
-    done = web.browser.submit(refused, "Send")
-    done = done if done.path.startswith("/results/") else wait_for_outcome(web, done)
+    done = wait_for_outcome(web, web.browser.submit(refused, "Send"))
     assert done.heading == "Draft impact assessment (incomplete)"
     assert len(web.sent()) == 2
 
@@ -200,6 +205,20 @@ def test_ac5_7_the_import_changed(ready, prepare, import_sample):
     assert not web.sent()
     assert web.browser.submit(page, "Send").path == renewed.path
     assert "Made with import 2" in web.browser.submit(renewed, "Send").text
+    assert len(web.sent()) == 1
+
+
+def test_ac5_7_the_database_was_replaced(ready, prepare, replace_database):
+    """The new import has the same number, so the number alone does not tell them apart."""
+    web = ready(ECR_001)
+    page = prepare(web, TEXT)
+    replace_database(web)
+    renewed = web.browser.submit(page, "Send")
+    assert renewed.path.startswith("/send/") and renewed.path != page.path
+    assert "Nothing was sent, because the database was replaced" in renewed.text
+    assert "has another import 1" in renewed.text
+    assert not web.sent()
+    assert web.browser.submit(renewed, "Send").heading == "Draft impact assessment"
     assert len(web.sent()) == 1
 
 

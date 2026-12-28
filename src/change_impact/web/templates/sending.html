@@ -16,7 +16,11 @@
 {% endif %}
 {% if preparation.replaced_import %}
 <div class="notice problem">
+{% if preparation.replaced_import == preparation.import_number %}
+<p>Nothing was sent, because the database was replaced, and has another import {{ preparation.import_number }}. Check this page again, then send it if you agree.</p>
+{% else %}
 <p>Nothing was sent, because the product data changed: import {{ preparation.replaced_import }} was in use before, and now it is import {{ preparation.import_number }}. Check this page again, then send it if you agree.</p>
+{% endif %}
 </div>
 {% endif %}
 <p><strong>Nothing has been sent yet.</strong> The answer will be checked against import {{ preparation.import_number }}.</p>

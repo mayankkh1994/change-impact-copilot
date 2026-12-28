@@ -2,7 +2,6 @@
 without going through `escape` first.
 """
 
-from collections.abc import Iterator
 from datetime import datetime
 from itertools import groupby
 
@@ -14,16 +13,16 @@ from change_impact.assessment_report import (
     describe_change,
     describe_fact,
     describe_requested_change,
+    describe_summary_line,
     list_other_evidence,
     show_quote,
 )
 from change_impact.impact import NumberedChange
 from change_impact.model_answer import Fact, RequestChange
-from change_impact.model_settings import describe_sending
+from change_impact.model_settings import describe_sending, describe_sending_facts
 from change_impact.problems import escape_text
 from change_impact.request_report import list_warnings
 from change_impact.summary_wording import fill_marks
-from change_impact.summary_writer import describe_sending_summary
 from change_impact.web.jobs import JobKind
 from change_impact.web.workspace import MAX_RESULTS, Preparation
 
@@ -60,7 +59,7 @@ class Renderer:
             "words": lambda name: escape_text(name.replace("_", " ")),
             "type_name": name_type,
             "sentence": lambda text: text[:1].upper() + text[1:],
-            "fact": show_fact,
+            "summary_line": show_summary_line,
             "change": show_change,
             "requested_change": show_requested_change,
             "statement": show_statement,
@@ -94,6 +93,10 @@ def show_data(text: str) -> Markup:
 
 def show_fact(fact: SummaryFact) -> Markup:
     return Markup(fact.fill(show_code))  # noqa: S704
+
+
+def show_summary_line(fact: SummaryFact, complete: bool) -> Markup:
+    return Markup(describe_summary_line(fact, complete, show_code))  # noqa: S704
 
 
 def show_change(change: NumberedChange) -> Markup:
@@ -145,10 +148,8 @@ def show_request_text(text: str) -> tuple[str, int]:
     return "".join(pieces), count
 
 
-def list_notice(preparation: Preparation) -> Iterator[str]:
-    """Return the notice about sending in lines, without the facts, which the page shows itself."""
+def list_notice(preparation: Preparation) -> list[str]:
+    """Return the notice about sending in lines. The page itself shows the text or the facts."""
     if preparation.result is None:
-        notice = describe_sending([preparation.text], pasted=preparation.pasted)
-    else:
-        notice = describe_sending_summary(preparation.result.assessment)
-    return (line for line in notice.splitlines() if not line.startswith("  "))
+        return describe_sending([preparation.text], pasted=preparation.pasted).splitlines()
+    return describe_sending_facts().splitlines()

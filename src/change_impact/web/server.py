@@ -4,6 +4,7 @@ import logging
 import signal
 import socket
 import sys
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -13,9 +14,9 @@ from uvicorn.protocols.http.h11_impl import H11Protocol
 
 from change_impact.api_key import find_api_key
 from change_impact.model_client import ModelClient
-from change_impact.storage import list_imports
 from change_impact.web.app import create_app, make_anthropic_client
 from change_impact.web.request_checks import SECURITY_HEADERS, RequestChecks
+from change_impact.web.workspace import wait_for_imports
 
 HOST = "127.0.0.1"  # there is no login, so no other computer may connect
 GRACE_SECONDS = 2  # for requests that are still running when the server stops
@@ -56,12 +57,13 @@ def serve(
 
     Raise PortError or StorageError if it cannot start.
     """
-    list_imports(database)  # finds a database that cannot be used before the server starts
     _log_to_standard_error()
     # Ctrl+Break and a request to terminate must clean up in the same way as Ctrl+C.
     for name in ("SIGTERM", "SIGBREAK"):
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), signal.default_int_handler)
+    # This finds a database that cannot be used before the server starts.
+    wait_for_imports(database, threading.Event())
 
     with open_socket(port) as listener:
         port = listener.getsockname()[1]
@@ -72,7 +74,7 @@ def serve(
                 app,
                 http=_protocol_for(app),
                 ws="none",
-                loop="asyncio",
+                loop="change_impact.web.event_loop:new_event_loop",
                 lifespan="off",
                 workers=1,  # the results are in the memory of this process
                 log_config=None,
@@ -82,13 +84,23 @@ def serve(
                 timeout_graceful_shutdown=GRACE_SECONDS,
             )
             print(f"Open http://{HOST}:{port} in your browser. Press Ctrl+C to stop.", flush=True)
-            uvicorn.Server(config).run(sockets=[listener])
+            _Server(config, workspace.stop_waiting).run(sockets=[listener])
         except KeyboardInterrupt:
             pass
         finally:
             may_be_sent = workspace.ai_data_may_be_sent()
             left_folder = workspace.close()
     raise KeyboardInterrupt(_describe_end(may_be_sent, left_folder))
+
+
+class _Server(uvicorn.Server):
+    def __init__(self, config: uvicorn.Config, on_stop: Callable[[], None]) -> None:
+        super().__init__(config)
+        self._on_stop = on_stop
+
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        self._on_stop()  # first, because this waits for the pages that are being made
+        await super().shutdown(sockets)
 
 
 def _describe_end(may_be_sent: bool, left_folder: Path | None) -> str:

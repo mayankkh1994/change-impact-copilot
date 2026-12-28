@@ -128,8 +128,8 @@ def test_ac12_4_no_files_are_left(ready, monkeypatch, short_wait):
     web = ready()
     folder = web.workspace.upload_folder
     assert folder.is_dir()
-    import_files(web)
-    import_files(web, bom=("bad.csv", b"x"))
+    for changed in ({}, {"bom": ("bad.csv", b"x")}):
+        wait_for_outcome(web, import_files(web, **changed))
     assert not list(folder.iterdir())
 
     release = threading.Event()

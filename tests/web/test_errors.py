@@ -2,10 +2,14 @@
 
 import logging
 import re
+import sqlite3
+import threading
+from contextlib import closing
 
 import pytest
 from sample_answers import ECR_001, FakeClient, request_text
 
+from change_impact.web.forms import row_field_names
 from web.conftest import WIRE
 
 SECRET = "secret detail C:\\code\\app.py"  # noqa: S105 - the text of an exception
@@ -101,6 +105,41 @@ def test_ac13_3_the_database_becomes_unusable(ready, check_wire):
     assert shown.status == 200 and message in shown.text  # a result does not need the database
     web.database.write_bytes(content)
     assert web.browser.get("/").status == 200
+
+
+def test_ac13_3_a_locked_database_is_waited_for(ready):
+    """The `import` command locks it for some seconds when it saves a large import."""
+    web = ready()
+    pages = {}
+
+    def ask(name, action):
+        pages[name] = action()
+
+    rows = dict.fromkeys(row_field_names(), "") | WIRE
+    threads = [
+        threading.Thread(target=ask, args=("start", lambda: web.browser.get("/"))),
+        threading.Thread(target=ask, args=("check", lambda: web.browser.post("/changes", rows))),
+    ]
+    with closing(sqlite3.connect(web.database, isolation_level=None)) as other:
+        other.execute("BEGIN EXCLUSIVE")
+        for thread in threads:
+            thread.start()
+        threads[0].join(3)
+        assert not pages
+    for thread in threads:
+        thread.join()
+    assert "Product data in use: import 1" in pages["start"].text
+    assert pages["check"].heading == "Draft impact assessment"
+
+
+def test_ac13_3_a_database_that_stays_locked(ready, monkeypatch):
+    monkeypatch.setattr("change_impact.web.workspace.PAGE_LOCK_SECONDS", 0.2)
+    web = ready()
+    with closing(sqlite3.connect(web.database, isolation_level=None)) as other:
+        other.execute("BEGIN EXCLUSIVE")
+        page = web.browser.get("/")
+    assert_error_page(page, 503)
+    assert "database is locked" in page.text
 
 
 def test_ac13_4_the_log_has_no_data(ready, check_wire, prepare, caplog):

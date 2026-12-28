@@ -51,7 +51,6 @@ body {
 
 main,
 .top p,
-.banner,
 footer p {
   max-width: 60rem;
   margin: 0 auto;
@@ -84,7 +83,7 @@ main:focus {
 }
 
 .banner {
-  margin-top: 1rem;
+  margin-bottom: 1.5rem;
   padding: 0.5rem 1rem;
   background: var(--note);
   border: 1px solid var(--field);

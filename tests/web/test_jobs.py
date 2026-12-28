@@ -16,7 +16,7 @@ def test_references_cannot_be_guessed():
     assert all(re.fullmatch(r"[\w-]{32}", reference) for reference in references)  # 192 bits
 
 
-def test_ac10_1_working_page_and_outcome(ready, held_checks):
+def test_ac10_1_working_page_and_outcome(ready, held_checks, short_wait):
     web = ready()
     page = web.browser.submit(web.browser.get("/"), "Find what is affected", WIRE)
     assert page.path.startswith("/jobs/")
@@ -73,7 +73,7 @@ def test_ac10_2_the_start_page_lists_the_work(ready, check_wire, prepare, short_
     assert "Draft assessment of a written request" in page.text
 
 
-def test_ac10_3_order_and_limit(ready, held_checks):
+def test_ac10_3_order_and_limit(ready, held_checks, short_wait):
     web = ready()
     pages = [
         web.browser.submit(web.browser.get("/"), "Find what is affected", {**WIRE, **more})
@@ -105,7 +105,7 @@ def test_ac10_3_order_and_limit(ready, held_checks):
     assert len({page.path for page in results}) == 6
     kinds = [changes[0].kind for changes in held_checks.changes]
     assert kinds == ["replace", "replace", "revise", "remove", "replace", "replace"]
-    again = web.browser.submit(refused, "Find what is affected")
+    again = wait_for_outcome(web, web.browser.submit(refused, "Find what is affected"))
     assert again.heading == "Draft impact assessment"  # there is room again
 
 
@@ -155,7 +155,7 @@ def test_ac13_2_a_failed_import(ready, monkeypatch):
     assert "Product data in use: import 1" in web.browser.get("/").text
 
 
-def test_old_jobs_are_forgotten_but_never_running_ones(ready, held_checks, monkeypatch):
+def test_old_jobs_are_forgotten_but_never_running_ones(ready, held_checks, short_wait, monkeypatch):
     monkeypatch.setattr("change_impact.web.workspace.MAX_REMEMBERED", 1)
     web = ready()
     pages = [

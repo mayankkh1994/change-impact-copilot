@@ -30,9 +30,9 @@ def test_ac9_1_the_page_before_sending(ready, ask):
     facts = list_facts(web.workspace.list_results()[0].assessment)
     assert page.root.one("pre").raw_text == facts
     shown = [item.text for item in page.main.all("li")]
-    notice = describe_sending_facts(facts).splitlines()
-    assert shown == [line for line in notice if line.strip() not in facts.splitlines()]
-    assert len(notice) == len(shown) + len(facts.splitlines())
+    assert shown == describe_sending_facts().splitlines()
+    # Every sentence is complete, because the facts are in their own section above it.
+    assert all(line.endswith(".") for line in shown)
     assert "They contain product data: part numbers and counts." in page.text
     assert not web.sent()
     web.browser.submit(page, "Send")

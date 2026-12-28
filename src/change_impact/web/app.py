@@ -29,7 +29,7 @@ from change_impact.web.forms import (
     read_rows,
     read_searched_number,
     row_field_names,
-    save_upload,
+    store_files,
 )
 from change_impact.web.jobs import Job
 from change_impact.web.lists import cut_page, page_of
@@ -253,28 +253,17 @@ class _Pages:
     # Import
 
     async def import_files(self, request: Request) -> Response:
-        async with read_form(request, files=FILES) as form:
-            errors = [
-                FieldError(f"{name}-file", f"Choose the {label}.")
-                for name, label in FILES.items()
-                if not is_chosen(form[name])
-            ]
-            if errors:
-                return await run_in_threadpool(self._start_page, 422, import_errors=errors)
-            names = [clean_name(form[name].filename) for name in FILES]
-            paths: list[Path] = []
-            try:
-                for name in FILES:
-                    paths.append(
-                        await run_in_threadpool(
-                            save_upload, form[name], self._workspace.upload_folder
-                        )
-                    )
-                    await form[name].close()  # so that no file is there twice
-            except BaseException:
-                delete_files(paths)
-                raise
-        job = self._workspace.start_import(paths, names)
+        files = await store_files(request, FILES, self._workspace.upload_folder)
+        paths = [files[name].path for name in FILES]
+        errors = [
+            FieldError(f"{name}-file", f"Choose the {label}.")
+            for name, label in FILES.items()
+            if not files[name].is_chosen
+        ]
+        if errors:
+            delete_files(paths)
+            return await run_in_threadpool(self._start_page, 422, import_errors=errors)
+        job = self._workspace.start_import(paths, [files[name].name for name in FILES])
         if job is None:
             errors = [FieldError("parts-file", _TOO_MANY_JOBS)]
             return await run_in_threadpool(self._start_page, 503, import_errors=errors)
@@ -380,7 +369,7 @@ class _Pages:
             return refuse("request-file", "Choose a file, or paste the text of the request.")
         try:
             if file_name is None:
-                text = check_request(pasted.encode(), "The pasted text")
+                text = check_request(pasted.encode(), "The pasted text", pasted=True)
             else:
                 text = check_request(content, f"The change request {escape_text(file_name)}")
         except RequestFileError as error:
@@ -390,7 +379,7 @@ class _Pages:
             return self._start_page(409, pasted=pasted)  # which says what is missing
         return self._go_to_preparation(
             self._workspace.prepare_request(
-                text, file_name or PASTED, file_name is None, current.number
+                text, file_name or PASTED, file_name is None, current.id
             )
         )
 
@@ -404,7 +393,7 @@ class _Pages:
         if current is None:
             raise StorageError(NO_IMPORT)
         return self._go_to_preparation(
-            self._workspace.prepare_again(outcome.preparation, current.number)
+            self._workspace.prepare_again(outcome.preparation, current.id)
         )
 
     async def prepare_paragraph(self, request: Request, reference: str) -> Response:
@@ -422,7 +411,7 @@ class _Pages:
             assessment.complete
             and assessment.ai_summary is None
             and current is not None
-            and current.number == assessment.import_number
+            and current.id == result.import_id
             and self._workspace.has_key()
         )
 
@@ -438,7 +427,7 @@ class _Pages:
             preparation=preparation,
             text=text,
             hidden=hidden,
-            notice=list(list_notice(preparation)),
+            notice=list_notice(preparation),
         )
 
     async def send(self, request: Request, reference: str) -> Response:
@@ -493,15 +482,14 @@ class _Pages:
         except StorageError as error:  # the result itself does not need the database
             current, problem = None, str(error)
         assessment = result.assessment
+        is_current = current is not None and current.id == result.import_id
         return self._show(
             "result.html",
             result=result,
             assessment=assessment,
-            newer_import=current.number
-            if current is not None and current.number != assessment.import_number
-            else None,
+            other_import=None if current is None or is_current else current.number,
             database_problem=problem,
-            is_current=current is not None and current.number == assessment.import_number,
+            is_current=is_current,
             has_key=self._workspace.has_key(),
             parts_page=result.parts.page(1),
             documents_page=result.documents.page(1),
