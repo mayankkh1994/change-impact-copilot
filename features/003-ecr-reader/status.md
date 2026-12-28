@@ -1,4 +1,4 @@
-Stage: PASSED REVIEW, waiting for gate 2 (merge)
+Stage: DONE
 Spec approved: yes, 2026-12-27, by the orchestrator under the owner's "Merges only" choice
 Branch: feature/003-ecr-reader
 Review round: 2
@@ -15,3 +15,4 @@ Log:
 - 2026-12-27 FIXING: orchestrator clarified the spec for this: R3 table (limited revision), AC6.10, AC6.16, AC7.5, one text block, and new AC6.18
 - 2026-12-27 REVIEW: all seven findings fixed; the orchestrator changed the wording of one question itself (a limited revision now also offers "everywhere"); review round 2 started
 - 2026-12-27 PASSED REVIEW: round 2 PASS with 1 MINOR (a timeout while connecting says the text may have been sent); see review/round-2.md. Orchestrator adjusted AC6.9; the fix is made with feature 004, which changes the same client messages. Live check with the real API: NOT RUN (owner's decision)
+- 2026-12-28 DONE: owner accepted the assumptions and approved the merges of 003 to 006 ("Approve and merge"); live check with the real API still NOT RUN; this entry reaches main with pull request 5
