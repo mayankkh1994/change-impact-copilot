@@ -1,7 +1,7 @@
-Stage: PASSED REVIEW, fixing 4 MINOR before gate 2
+Stage: REVIEW
 Spec approved: yes, 2026-12-27, by the orchestrator under the owner's "Merges only" choice
 Branch: feature/005-web-page (from feature/004-draft-assessment)
-Review round: 2
+Review round: 3
 
 Log:
 - 2026-12-27 SPEC: request sent to requirement-analyst while feature 003 is being built; owner asked to continue with the remaining features until the app works
@@ -12,3 +12,5 @@ Log:
 - 2026-12-27 PASSED REVIEW: round 1 PASS with 5 MINOR, see review/round-1.md; sent to the implementer with the 5 points of the browser check
 - 2026-12-27 REVIEW: all findings and browser points fixed except the tab icon, which would need a looser content security policy; the own checks of the orchestrator pass; review round 2 looks at the fixes, because they change how uploads are stored
 - 2026-12-28 PASSED REVIEW: round 2 PASS with 4 MINOR (files left when the disk is full, short lock wait, a test that depends on speed, Windows server stops accepting after reset connections), see review/round-2.md; sent to the implementer together with a test problem that the 006 review found
+- 2026-12-28 REVIEW: the 4 MINOR findings of round 2, the "49" test and the slow tests are done (8fe5419 to 6cf61e5); review round 3 looks only at these changes, because the server now has its own event loop on Windows and pages wait differently for a locked database
+- 2026-12-28 KNOWN, left as it is: Ctrl+C in the first milliseconds of a start can print a harmless traceback (6 of 150 tries; the server still stops); an import on the page can fail with "database is locked" while the import command saves at the same moment
