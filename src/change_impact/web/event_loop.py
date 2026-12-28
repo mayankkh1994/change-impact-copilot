@@ -20,11 +20,17 @@ if sys.platform == "win32":
 
         async def _accept_next(self, listener):
             while True:
+                accepted = None
                 try:
-                    return await super().accept(listener)
+                    accepted = super().accept(listener)
+                    return await accepted
                 except OSError as error:
                     if listener.fileno() == -1:  # the server stops
                         raise
+                    if accepted is None:  # Python itself reports only the later failures
+                        asyncio.get_running_loop().call_exception_handler(
+                            {"message": "Accept failed on a socket", "exception": error}
+                        )
                     lost = error.winerror in _LOST_CONNECTION
                 await asyncio.sleep(0 if lost else _PAUSE_SECONDS)
 
@@ -34,7 +40,7 @@ if sys.platform == "win32":
         return loop
 
     def _report(loop: asyncio.AbstractEventLoop, context: dict) -> None:
-        """Log every error as usual, except for lost connections. Python reports each of them."""
+        """Log every error as usual, except for lost connections."""
         if getattr(context.get("exception"), "winerror", None) not in _LOST_CONNECTION:
             loop.default_exception_handler(context)
 
