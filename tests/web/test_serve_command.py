@@ -234,6 +234,8 @@ def test_many_open_connections(start_server):
 
 def test_ac1_4_stopped_during_an_upload(start_server):
     with start_server(*serve()) as server:
+        # The port is open a moment before the server reads from it.
+        assert server.request("GET", "/").status == 200
         head = f"POST /import HTTP/1.1\r\nHost: 127.0.0.1:{server.port}\r\n"
         head += f"Origin: http://127.0.0.1:{server.port}\r\nContent-Length: 1000\r\n\r\n"
         with socket.create_connection(("127.0.0.1", server.port)) as connection:
