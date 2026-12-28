@@ -1,4 +1,4 @@
-Stage: REVIEW
+Stage: PASSED REVIEW, fixing 4 MINOR before gate 2
 Spec approved: yes, 2026-12-27, by the orchestrator under the owner's "Merges only" choice
 Branch: feature/005-web-page (from feature/004-draft-assessment)
 Review round: 2
@@ -11,3 +11,4 @@ Log:
 - 2026-12-27 Manual browser check: all 12 steps PASS, 5 small wording and layout points to improve; see review/browser-check.md
 - 2026-12-27 PASSED REVIEW: round 1 PASS with 5 MINOR, see review/round-1.md; sent to the implementer with the 5 points of the browser check
 - 2026-12-27 REVIEW: all findings and browser points fixed except the tab icon, which would need a looser content security policy; the own checks of the orchestrator pass; review round 2 looks at the fixes, because they change how uploads are stored
+- 2026-12-28 PASSED REVIEW: round 2 PASS with 4 MINOR (files left when the disk is full, short lock wait, a test that depends on speed, Windows server stops accepting after reset connections), see review/round-2.md; sent to the implementer together with a test problem that the 006 review found
