@@ -3,7 +3,7 @@
 import re
 import secrets
 from collections.abc import AsyncGenerator, AsyncIterator, Collection, Sequence
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, BinaryIO, Literal
@@ -123,7 +123,7 @@ async def store_files(
         raise RefusedFormError from None
     finally:
         if not is_stored:
-            parser.close_files()
+            parser.close_files(ignore_errors=True)
             delete_files([Path(file.name) for file in parser.files])
 
 
@@ -149,9 +149,11 @@ class _StoringParser(MultiPartParser):
             upload.file = (self._folder / secrets.token_hex(16)).open("xb+")
             self.files.append(upload.file)
 
-    def close_files(self) -> None:
+    def close_files(self, ignore_errors: bool = False) -> None:
+        """Close all files. On a full disk this fails, because it writes the rest of a file."""
         for file in self.files:
-            file.close()
+            with suppress(OSError) if ignore_errors else nullcontext():
+                file.close()
 
 
 # The form for part numbers

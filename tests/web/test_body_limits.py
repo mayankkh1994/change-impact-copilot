@@ -1,6 +1,9 @@
 """The size of a request is limited while it arrives, and wrong forms are refused (R12)."""
 
+import errno
+import io
 from collections import Counter
+from pathlib import Path
 
 import pytest
 from sample_answers import ECR_001
@@ -145,6 +148,44 @@ def test_ac12_1_a_file_above_its_own_limit_is_not_copied(ready, written, importe
     assert "BOM file large.csv The file is larger than the limit of 50 MB" in page.text
     assert imported == written and max(written.values()) == 140 * MEGABYTE
     assert not list(web.workspace.upload_folder.iterdir())
+
+
+@pytest.mark.parametrize("failing", ["write", "close"])
+def test_ac12_4_a_full_disk(ready, monkeypatch, failing):
+    """Python keeps the end of a file in memory, so a full disk can be found only at the end."""
+    web = ready()
+    full = OSError(errno.ENOSPC, "No space left on device")
+    opened = []
+
+    class FullDisk(io.FileIO):
+        def write(self, data):
+            raise full
+
+    class FailsToClose(io.BufferedRandom):
+        def close(self):
+            is_open = not self.closed
+            super().close()
+            if is_open:
+                raise full
+
+    def open_file(path, mode):
+        if opened:
+            file = original(path, mode)
+        elif failing == "write":
+            file = io.BufferedRandom(FullDisk(path, "xb+"))
+        else:
+            file = FailsToClose(io.FileIO(path, "xb+"))
+        opened.append(file)
+        return file
+
+    original = Path.open
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", open_file)
+        # The first file fails after the last one was opened, or only when all are closed.
+        body, content_type = encode_multipart([], list(SAMPLE_FILES.items()))
+        page = send(web, "/import", body, content_type)
+    assert len(opened) == 3 and all(file.closed for file in opened)
+    assert_refused(web, page, 500)
 
 
 def test_ac12_2_the_limits_of_one_file(ready):
