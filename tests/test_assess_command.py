@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx2
@@ -194,17 +195,28 @@ def test_ac11_3_the_output_of_other_commands_stays_as_it_was(run_process):
 def test_ac7_6_a_connection_that_cannot_be_set_up(run_process, name, value):
     settings = {name: value, "ANTHROPIC_API_KEY": KEY}
     options = ["assess", "--revise", "LOW"]
-    result = run_process(*options, "--ai-summary", "--yes", **settings)
+    file = REQUESTS / "ECR-001.md"
+    # At the same time, because each process with the AI needs seconds to load the SDK.
+    with ThreadPoolExecutor() as pool:
+        plain = pool.submit(run_process, *options)
+        summary, *readings = [
+            pool.submit(run_process, *command, "--yes", **settings)
+            for command in (
+                [*options, "--ai-summary"],
+                ["read", file],
+                ["assess", "--request", file],
+            )
+        ]
+    result = summary.result()
     assert result.returncode == 0
-    assert result.stdout == run_process(*options).stdout
+    assert result.stdout == plain.result().stdout
     warning = result.stderr.decode().splitlines()[-1]
     assert warning.startswith("Warning: The connection to Anthropic's service")
     assert "nothing was sent" in warning
     assert "hidden-word" not in result.stderr.decode()
 
-    file = REQUESTS / "ECR-001.md"
-    for command in (["read", file, "--yes"], ["assess", "--request", file, "--yes"]):
-        result = run_process(*command, **settings)
+    for reading in readings:
+        result = reading.result()
         assert (result.returncode, result.stdout) == (1, b"")
         error = result.stderr.decode().splitlines()[-1]
         assert error.startswith("Error: The connection to Anthropic's service")
