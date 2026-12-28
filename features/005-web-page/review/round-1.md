@@ -65,4 +65,4 @@ Reading as a first-time user: the path from import to download is clear, each pa
 - Not re-run by me: the performance tests, ruff, pip-audit, gitleaks, `pip install .` in a new environment, and the rest of the test suite. I read their results in checks-1.txt.
 - macOS and Linux.
 
-Clean-up: `git status` in the copy shows no changes, and my servers are stopped. My scripts and outputs (about 100 KB) are in `C:\Users\palak\AppData\Local\Temp\claude\s\795535366045\scratchpad\rv5f9e69e23f`; my large test data is deleted.
+Clean-up: `git status` in the copy shows no changes, and my servers are stopped. My scripts and outputs (about 100 KB) are in `[scratchpad]\rv5f9e69e23f`; my large test data is deleted.

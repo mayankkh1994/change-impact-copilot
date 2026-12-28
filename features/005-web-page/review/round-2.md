@@ -63,4 +63,4 @@ Suggested fix: use the selector event loop on Windows, and test with reset conne
 - Not re-run by me: performance tests, ruff, pip-audit, gitleaks and the rest of the suite. I read their results in checks-2.txt.
 - macOS and Linux.
 
-Clean-up: `git status` in the copy shows no changes, my servers are stopped, and my large test data is deleted. My scripts (about 100 KB) are in `C:\Users\palak\AppData\Local\Temp\claude\s\795535366045\scratchpad\rv5c00b65126cb`.
+Clean-up: `git status` in the copy shows no changes, my servers are stopped, and my large test data is deleted. My scripts (about 100 KB) are in `[scratchpad]\rv5c00b65126cb`.

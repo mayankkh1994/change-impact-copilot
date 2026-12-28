@@ -84,4 +84,4 @@ Suggested fix: Say in the README to use `--output` and not `>`.
 - **Ctrl+C, a full disk and a file that appears during the run:** checked only through the project's own tests.
 - **Output to a real terminal window:** not checked.
 
-My scripts are in C:\Users\palak\AppData\Local\Temp\claude\s\795535366045\scratchpad\review004r2 (`env.py`, `cert.py`, `prox.py`, `words.py`, `un.py`, `mut.py`). I changed no file in the copy and made no call to the real API.
+My scripts are in [scratchpad]\review004r2 (`env.py`, `cert.py`, `prox.py`, `words.py`, `un.py`, `mut.py`). I changed no file in the copy and made no call to the real API.
