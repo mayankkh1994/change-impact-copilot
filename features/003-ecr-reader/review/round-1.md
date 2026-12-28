@@ -96,4 +96,4 @@ Suggested fix: Add that case.
 - **Interactive use:** Ctrl+C and the y/yes question were checked only through the tests' stand-in terminal, not in a real console.
 - **Other systems:** I tested only on Windows with Python 3.13.7.
 
-My test scripts are in C:\Users\palak\AppData\Local\Temp\claude\s\795535366045\scratchpad\review003r1 (`attack.py`, `reader.py`, `wait.py`, `inv.py`). I changed no project file and made no call to the real API.
+My test scripts are in [scratchpad]\review003r1 (`attack.py`, `reader.py`, `wait.py`, `inv.py`). I changed no project file and made no call to the real API.

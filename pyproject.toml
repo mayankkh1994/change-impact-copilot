@@ -6,6 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "change-impact-copilot"
 version = "0.1.0"
 description = "Finds the parts and documents affected by an engineering change request"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "anthropic==2.25.0",

@@ -2,11 +2,27 @@
 
 Give it a bill of materials (BOM) and an engineering change request (ECR). It finds the affected parts and documents, points out missing information, and drafts an impact assessment for an engineer to review.
 
-It is built by a team of Claude Code agents, defined in `.claude/`. All data in this repo is synthetic.
+**[Try the idea in your browser](https://claude.ai/artifact/HuteMw6Yn6b2KVt7mMaBuC)**: change a part of a sample product and see what it affects. There is nothing to install.
+
+Good to know before you use it:
+
+- The result is a draft for an engineer to check. It never approves a change, and it does not judge technical risk.
+- The app runs on your own computer. Checking part numbers needs no account and sends nothing. Reading written requests uses the Claude API, with your own key and at your own cost.
+- The AI steps are tested with hand-written answers only. They have not been tried with the real model yet.
+- All data in this repo is synthetic. Any match with real part numbers is accidental.
+
+It is built by a team of Claude Code agents, defined in `.claude/`.
 
 ## Use it
 
-You need Python 3.12 or later. Run every command in the folder of this README.
+You need Python 3.12 or later. Get the code with Git, or choose **Code > Download ZIP** on GitHub and unpack it:
+
+```
+git clone https://github.com/mayankkh1994/change-impact-copilot.git
+cd change-impact-copilot
+```
+
+Run every command in the folder of this README.
 
 **1. Install.** On Windows (PowerShell):
 
@@ -25,6 +41,8 @@ python -m pip install .
 ```
 
 If PowerShell refuses to run the activation script, skip that line and write `.venv\Scripts\python` instead of `python` in the other commands.
+
+If the installation stops on Windows with `exit code: 3221225477`, run the last command again. This is a [known bug in Python](https://github.com/python/cpython/issues/163380) that can show when the computer is very busy.
 
 **2. Import the product data.** This checks the three files and saves them in `change_impact.db` in the current folder:
 
@@ -249,3 +267,7 @@ It scans only what is committed. The options make it ignore everything in a comm
 | Reviewer | `.claude/agents/reviewer.md` | Nothing: read-only tools |
 
 See `docs/product-brief.md` for the product scope and feature backlog.
+
+## Licence
+
+[MIT](LICENSE). You may use, change and share it, also commercially, if you keep the licence text. It comes without any warranty.

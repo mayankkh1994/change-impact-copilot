@@ -98,4 +98,4 @@ Suggested fix: Write the assessment as UTF-8 when standard output is not a termi
 - **Full disk and files that appear during the run:** checked only through the project's own tests.
 - **Other systems:** tested only on Windows.
 
-My scripts are in C:\Users\palak\AppData\Local\Temp\claude\s\795535366045\scratchpad\review004r1 (`gen.py`, `fuzz.py`, `word.py`, `save.py`, `sdk.py`, `unused.py`, `mut.py`). I changed no project file and made no call to the real API.
+My scripts are in [scratchpad]\review004r1 (`gen.py`, `fuzz.py`, `word.py`, `save.py`, `sdk.py`, `unused.py`, `mut.py`). I changed no project file and made no call to the real API.

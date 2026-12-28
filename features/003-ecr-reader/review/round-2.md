@@ -55,4 +55,4 @@ Suggested fix: When `may_be_sent` is false, use the "could not be reached" wordi
 - **Interactive use:** Ctrl+C and the y/yes question were checked only through the tests' stand-in terminal.
 - **Other systems:** tested only on Windows with the project's Python (3.13.7 according to `checks-2.txt`).
 
-My scripts are in C:\Users\palak\AppData\Local\Temp\claude\s\795535366045\scratchpad\review003r2 (`net.py`, `read.py`, `mut.py`). I changed no project file and made no call to the real API.
+My scripts are in [scratchpad]\review003r2 (`net.py`, `read.py`, `mut.py`). I changed no project file and made no call to the real API.
