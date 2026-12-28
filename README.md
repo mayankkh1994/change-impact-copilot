@@ -199,9 +199,10 @@ GitHub runs these checks on every pull request to `main`, again after each new c
 | `pip-audit` | Packages with a known vulnerability | Linux with Python 3.13 |
 | `gitleaks` | Secrets, also in earlier commits | Linux |
 
-Three things they do not do:
+All of them must pass before a pull request can be merged into `main`.
 
-- **A failed check does not block a merge by itself.** Look at the result before you merge.
+Two things they do not do:
+
 - They leave out the performance tests (`tests/test_performance.py`), because the time limits are for one known computer. **Run these on your computer before each merge**, as shown below.
 - They never call the Claude API. The live check (`scripts/live_check.py`) is only for your computer.
 
