@@ -215,10 +215,10 @@ python -m pytest tests/test_performance.py -s
 `gitleaks` is not a Python package. Download `gitleaks_8.30.1_windows_x64.zip` from its [official release](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1). Compare the result of `Get-FileHash gitleaks_8.30.1_windows_x64.zip` with the line for this file in `gitleaks_8.30.1_checksums.txt` on the same page. Unpack it outside this folder, and write the path of your `gitleaks.exe` in this command:
 
 ```powershell
-& "C:\path\to\gitleaks.exe" git --log-opts="--diff-merges=first-parent HEAD" --redact --verbose --no-banner
+& "C:\path\to\gitleaks.exe" git .git --gitleaks-ignore-path=.git --ignore-gitleaks-allow --log-opts="--text --diff-merges=first-parent HEAD" --redact --verbose --no-banner
 ```
 
-It scans only what is committed.
+It scans only what is committed. The options make it ignore everything in a commit that could exempt a secret: `gitleaks:allow` comments, `.gitleaks.toml`, `.gitleaksignore` and `.gitattributes`. Any exception therefore means changing the command in `checks.yml`, and needs the owner's approval.
 
 ### Change a dependency
 

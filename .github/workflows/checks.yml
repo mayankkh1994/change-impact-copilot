@@ -98,8 +98,13 @@ jobs:
             "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/${file}"
           echo "${SHA256}  ${file}" | sha256sum --check --strict
           tar --extract --gzip --file "$file" gitleaks
+      # The scan reads the folder .git instead of the files beside it, and treats all files as text.
+      # So a commit cannot exempt a secret with .gitleaks.toml, .gitleaksignore, .gitattributes or
+      # a "gitleaks:allow" comment. Such an exception needs the owner's approval.
       # HEAD: without it, gitleaks would scan all branches, and a problem on another one would fail
-      # this run. The other option includes what was changed in the merges themselves.
+      # this run. --diff-merges includes what was changed in the merges themselves.
       - name: gitleaks
         if: ${{ !cancelled() && steps.gitleaks.outcome == 'success' }}
-        run: '"$RUNNER_TEMP/gitleaks" git --log-opts="--diff-merges=first-parent HEAD" --redact --verbose --no-banner'
+        run: >-
+          "$RUNNER_TEMP/gitleaks" git .git --gitleaks-ignore-path=.git --ignore-gitleaks-allow
+          --log-opts="--text --diff-merges=first-parent HEAD" --redact --verbose --no-banner
