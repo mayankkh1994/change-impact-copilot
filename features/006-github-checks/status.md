@@ -1,4 +1,4 @@
-Stage: PASSED REVIEW (T1 to T3), fixing 1 MINOR; T4 waits for the push
+Stage: PASSED REVIEW, waiting for gate 2 (merge)
 Spec approved: yes, 2026-12-27, by the orchestrator under the owner's "Merges only" choice
 Branch: feature/006-github-checks (from feature/005-web-page)
 Review round: 1
