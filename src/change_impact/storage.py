@@ -78,6 +78,10 @@ class StorageError(Exception):
     """The database cannot be used. The message is safe to display."""
 
 
+class DatabaseLockedError(StorageError):
+    """Another program is using the database at the moment, so a later try can succeed."""
+
+
 @dataclass(frozen=True, slots=True)
 class Part:
     part_number: str
@@ -186,9 +190,9 @@ def _connect(path: PathLike, lock_seconds: float | None = None) -> Iterator[sqli
             connection.execute("PRAGMA foreign_keys = ON")
             yield connection
     except sqlite3.Error as error:
-        raise StorageError(
-            f"The database {escape_text(str(path))} cannot be used ({error})."
-        ) from error
+        code = getattr(error, "sqlite_errorcode", 0) & 0xFF  # without the details in higher bits
+        kind = DatabaseLockedError if code == sqlite3.SQLITE_BUSY else StorageError
+        raise kind(f"The database {escape_text(str(path))} cannot be used ({error}).") from error
 
 
 def save_import(path: PathLike, files: ValidatedFiles) -> SaveResult:

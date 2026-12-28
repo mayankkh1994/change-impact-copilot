@@ -8,6 +8,7 @@ import logging
 import shutil
 import tempfile
 import threading
+import time
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
@@ -21,6 +22,7 @@ from change_impact.importer import ImportResult, import_files
 from change_impact.model_client import ModelClient, Usage
 from change_impact.request_reader import read_request
 from change_impact.storage import (
+    DatabaseLockedError,
     Document,
     ImportData,
     ImportId,
@@ -40,12 +42,29 @@ MAX_WAITING_JOBS = 5
 MAX_REMEMBERED = 50
 """How many finished jobs, and how many texts that were not sent, are remembered."""
 MAX_SHOWN_PROBLEMS = 100
-PAGE_LOCK_SECONDS = 1.0
-"""How long a page waits for a locked database. The server cannot stop before this ends, because
-Python waits at exit for the threads that make the pages. The threads of the jobs can be left."""
+PAGE_LOCK_SECONDS = 10.0
+"""How long a page waits for a locked database. The `import` command locks it for more than 4
+seconds while it saves the largest files."""
+_LOCK_TRY_SECONDS = 0.1
+_LOCK_PAUSE_SECONDS = 0.02
 
 NO_IMPORT = "There is no import yet. Import data first."
 _SAVED_OR_NOT = "An import is saved completely or not at all: the start page shows what is in use."
+
+
+def wait_for_imports(database: str, stopping: threading.Event) -> list[ImportSummary]:
+    """Return all imports, newest first. If the database is locked, wait for it.
+
+    The wait ends early when the server stops: Python waits at exit for the threads that make the
+    pages, and SQLite cannot be interrupted. So this makes many short tries.
+    """
+    end = time.monotonic() + PAGE_LOCK_SECONDS
+    while True:
+        try:
+            return list_imports(database, _LOCK_TRY_SECONDS)
+        except DatabaseLockedError:
+            if stopping.wait(_LOCK_PAUSE_SECONDS) or time.monotonic() > end:
+                raise
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,6 +184,7 @@ class Workspace:
         self._make_client = make_client
         self.upload_folder = Path(tempfile.mkdtemp(prefix="change-impact-"))
 
+        self._stopping = threading.Event()
         self._lock = threading.Lock()  # for the fields below; held only for moments
         self._jobs: dict[str, Job[Outcome]] = {}
         self._results: dict[str, Result] = {}
@@ -176,8 +196,13 @@ class Workspace:
         self._local_queue = JobQueue("local jobs", MAX_WAITING_JOBS, self._explain_failure)
         self._ai_queue = JobQueue("AI calls", 0, self._explain_failure)
 
+    def stop_waiting(self) -> None:
+        """Let no page wait for a locked database any more, because the server stops."""
+        self._stopping.set()
+
     def close(self) -> Path | None:
         """Remove the temporary folder. Return it if that is not possible."""
+        self.stop_waiting()
         shutil.rmtree(self.upload_folder, ignore_errors=True)
         return self.upload_folder if self.upload_folder.exists() else None
 
@@ -188,7 +213,7 @@ class Workspace:
         with self._lock:
             if self._saving:  # reading would wait for the import
                 return self._import_before
-        return next(iter(list_imports(self._database, PAGE_LOCK_SECONDS)), None)
+        return next(iter(wait_for_imports(self._database, self._stopping)), None)
 
     def has_key(self) -> bool:
         try:

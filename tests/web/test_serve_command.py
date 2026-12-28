@@ -171,7 +171,7 @@ def test_ac1_4_stopped_during_an_import(start_server, tmp_path):
     assert not imports or imports[0].counts.parts == 100_000
 
 
-@pytest.mark.parametrize("work", ["start page", "check", "import"])
+@pytest.mark.parametrize("work", ["start page", "check", "import", "100 pages"])
 def test_ac1_4_stopped_while_the_database_is_locked(start_server, tmp_path, work):
     """Another program holds the lock. SQLite cannot be interrupted while it waits for it."""
     database = tmp_path / "change_impact.db"
@@ -183,7 +183,7 @@ def test_ac1_4_stopped_while_the_database_is_locked(start_server, tmp_path, work
 
         def ask():
             with suppress(OSError, http.client.HTTPException):  # it can be cut off by the stop
-                if work == "start page":
+                if "page" in work:
                     server.request("GET", "/")
                 elif work == "check":
                     server.send_form("/changes", ROWS.items())
@@ -192,11 +192,14 @@ def test_ac1_4_stopped_while_the_database_is_locked(start_server, tmp_path, work
 
         with closing(sqlite3.connect(database, isolation_level=None)) as other:
             other.execute("BEGIN EXCLUSIVE")
-            client = threading.Thread(target=ask)
-            client.start()
-            time.sleep(0.4)
+            count = 100 if work == "100 pages" else 1  # more than the threads that make pages
+            clients = [threading.Thread(target=ask) for _ in range(count)]
+            for client in clients:
+                client.start()
+            time.sleep(0.4 if count == 1 else 1.5)
             seconds, code, log = server.stop()
-            client.join()
+            for client in clients:
+                client.join()
     assert (code, seconds < 5) == (130, True), (seconds, log)
     assert "Traceback" not in log
     assert [item.number for item in list_imports(database)] == [1]
